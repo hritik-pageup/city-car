@@ -2,7 +2,7 @@ import type {Point} from './roads'
 // Real-world map data from OpenStreetMap (the same road/building data Google Maps users see on the ground).
 // Local frame: metres, origin at the chosen location, +x east, -z north (matches the game's yaw convention).
 export const REAL=3
-export const RADIUS=650
+export const RADIUS=500
 export type Road={pts:Point[],width:number,rank:number,drive:boolean}
 export type Building={pts:Point[],h:number}
 export type Area={pts:Point[],kind:'park'|'water'}
@@ -38,22 +38,24 @@ export async function resolve(input:string):Promise<Place>{
  if(!j.length)throw new Error('Could not find “'+q+'”.')
  return {lat:+j[0].lat,lng:+j[0].lon,name:j[0].display_name.split(',').slice(0,2).join(',').trim()}
 }
-const servers=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.osm.jp/api/interpreter']
+const servers=['https://overpass-api.de/api/interpreter','https://lz4.overpass-api.de/api/interpreter','https://z.overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.openstreetmap.ru/api/interpreter','https://overpass.nchc.org.tw/api/interpreter','https://overpass.osm.jp/api/interpreter']
 type Way={type:string,tags?:Record<string,string>,geometry?:{lat:number,lon:number}[]}
 export async function load(place:Place):Promise<RealMap>{
  const {lat,lng}=place,a=`(around:${RADIUS},${lat},${lng})`
  const q=`[out:json][timeout:30];(way["highway"]${a};way["building"]${a};way["leisure"~"^(park|garden|pitch)$"]${a};way["natural"="water"]${a};way["waterway"="riverbank"]${a};);out tags geom;`
- let ways:Way[]|null=null,fail=''
- for(const url of servers){
- try{
- const r=await fetch(url,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:AbortSignal.timeout(40000)})
- if(!r.ok){fail='Map server busy ('+r.status+').';continue}
- const j=await r.json() // mirrors with a broken database answer 200 with HTML, which throws here
- if(!Array.isArray(j.elements)){fail='Map server returned no data.';continue}
- ways=j.elements;break
- }catch{fail='Could not reach a map server.'}
+ // Public Overpass mirrors are flaky, so ask them all at once and take the first valid answer.
+ const stop=new AbortController(),why:string[]=[]
+ const ask=async(url:string)=>{
+ const r=await fetch(url,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:AbortSignal.any([stop.signal,AbortSignal.timeout(45000)])})
+ if(!r.ok)throw new Error(new URL(url).hostname+' '+r.status)
+ const j=await r.json() // a mirror with a broken database answers 200 with HTML, which throws here
+ if(!Array.isArray(j.elements))throw new Error(new URL(url).hostname+' sent no data')
+ return j.elements as Way[]
  }
- if(!ways)throw new Error(fail+' Try again in a moment.')
+ let ways:Way[]
+ try{ways=await Promise.any(servers.map(u=>ask(u).catch(e=>{why.push(e instanceof Error?e.message:String(e));throw e})))}
+ catch{throw new Error('No map server answered ('+why.slice(0,3).join(', ')+'). The free OpenStreetMap servers are often busy; try again or pick another spot.')}
+ stop.abort()
  const kx=mLng(lat)
  const conv=(g:{lat:number,lon:number}[]):Point[]=>g.map(p=>({x:(p.lon-lng)*kx,z:-(p.lat-lat)*M_LAT}))
  const map:RealMap={name:place.name,lat,lng,roads:[],buildings:[],areas:[]}

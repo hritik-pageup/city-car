@@ -47,6 +47,22 @@ function carMesh(color:string){
  return g
 }
 
+let miniCanvas:HTMLCanvasElement|null=null
+function drawMini(map:NonNullable<ReturnType<typeof getMap>>,x:number,z:number,yaw:number){
+ const c=miniCanvas?.getContext('2d');if(!c)return
+ const S=200,sc=S/260
+ c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,S,S)
+ c.save();c.beginPath();c.arc(S/2,S/2,S/2-2,0,7);c.clip();c.fillStyle='#d9dccb';c.fillRect(0,0,S,S)
+ c.translate(S/2,S*.62);c.rotate(-yaw);c.scale(sc,sc);c.translate(-x,-z)
+ for(const a of map.areas){c.fillStyle=a.kind==='water'?'#9cc3dd':'#b9d3a0';c.beginPath();a.pts.forEach((p,i)=>i?c.lineTo(p.x,p.z):c.moveTo(p.x,p.z));c.fill()}
+ c.fillStyle='#bdb6a6'
+ for(const b of map.buildings){if(Math.abs(b.pts[0].x-x)>200||Math.abs(b.pts[0].z-z)>200)continue;c.beginPath();b.pts.forEach((p,i)=>i?c.lineTo(p.x,p.z):c.moveTo(p.x,p.z));c.fill()}
+ c.lineCap='round';c.lineJoin='round'
+ for(const r of map.roads){c.strokeStyle=r.drive?'#fff':'#c9c3b5';c.lineWidth=r.width*(r.drive?1.1:.8);c.beginPath();r.pts.forEach((p,i)=>i?c.lineTo(p.x,p.z):c.moveTo(p.x,p.z));c.stroke()}
+ c.restore()
+ c.fillStyle='#ff5a1f';c.beginPath();c.moveTo(S/2,S*.62-10);c.lineTo(S/2+7,S*.62+8);c.lineTo(S/2-7,S*.62+8);c.fill()
+ c.strokeStyle='#fff';c.lineWidth=3;c.beginPath();c.arc(S/2,S/2,S/2-2,0,7);c.stroke()
+}
 function World({hud}:{hud:React.RefObject<HTMLDivElement|null>}){
  const {route,model,color,weather,quality}=usePrefs.getState()
  const real=route===REAL&&getMap()
@@ -94,6 +110,7 @@ function World({hud}:{hud:React.RefObject<HTMLDivElement|null>}){
  if(Math.abs(cp.fov-fov)>.05){cp.fov=fov;cp.updateProjectionMatrix()}
  if(hud.current&&t.current-last.current>.05){
  last.current=t.current
+ if(real)drawMini(real,sim.x,sim.z,sim.yaw)
  const tr=sim.trial,gates=tr.arches.length
  if(real){
  const {lat,lng}=toLatLng(sim.x,sim.z)
@@ -116,10 +133,13 @@ function World({hud}:{hud:React.RefObject<HTMLDivElement|null>}){
 
 export default function Scene(){
  const hud=useRef<HTMLDivElement>(null)
+ const mini=useRef<HTMLCanvasElement>(null)
+ useEffect(()=>{miniCanvas=mini.current;return()=>{miniCanvas=null}},[])
  return <>
  <Canvas style={{position:'fixed',inset:0}} camera={{fov:62,near:.1,far:900,position:[0,4,10]}} dpr={[1,2]}>
  <World hud={hud}/>
  </Canvas>
+ <canvas ref={mini} width={200} height={200} style={{position:'fixed',right:24,bottom:24,width:200,height:200,borderRadius:'50%',boxShadow:'0 0 18px #000a',pointerEvents:'none',display:getMap()&&usePrefs.getState().route===REAL?'block':'none'}}/>
  <div ref={hud} style={{position:'fixed',left:24,bottom:24,color:'#fff',font:'600 18px Arial',textShadow:'0 0 8px #000',pointerEvents:'none'}}/>
  </>
 }
