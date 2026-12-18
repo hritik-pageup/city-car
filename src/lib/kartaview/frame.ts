@@ -10,10 +10,13 @@ export type Frame = {
   capturedAt: string | null
   imageUrl: string
   fieldOfView: number | null
+  projection: string
   isPanorama: boolean
   credit: string
   sourceUrl: string
 }
+
+export const ITEMS_PER_PAGE = 50
 
 export type Candidate = Frame & { distanceM: number }
 export type Nearby = { candidates: Candidate[] }
@@ -56,7 +59,9 @@ export function parseFrame(raw: unknown): Frame | null {
   if (!imageUrl) return null
 
   const fov = toNum(r.fieldOfView)
-  const heading = toNum(r.heading)
+  // `heading` is the camera heading (panoramas); for flat photos it is 0 and the travel direction is in `headers`.
+  const h1 = toNum(r.heading), h2 = toNum(r.headers)
+  const heading = h1 !== null && h1 !== 0 ? h1 : h2 !== null && h2 !== 0 ? h2 : null
   const projection = typeof r.projection === 'string' ? r.projection.toUpperCase() : ''
   const shot = typeof r.shotDate === 'string' && r.shotDate ? r.shotDate : null
   return {
@@ -65,8 +70,9 @@ export function parseFrame(raw: unknown): Frame | null {
     capturedAt: shot,
     imageUrl,
     fieldOfView: fov,
-    // Candidate signal only; a viewer must still verify the asset before enabling 360 mode.
-    isPanorama: (fov !== null && fov >= 360) || projection === 'EQUIRECTANGULAR',
+    projection,
+    // Candidate signal only; the viewer still verifies the asset loads as a texture before enabling 360 mode.
+    isPanorama: (fov !== null && fov >= 360) || projection === 'SPHERE' || projection === 'EQUIRECTANGULAR',
     credit: 'KartaView contributors',
     sourceUrl: `https://kartaview.org/details/${sequenceId}/${index}/track-info`,
   }
@@ -101,4 +107,30 @@ export function parseCoords(lat: string | null, lng: string | null, radius: stri
   if (!Number.isFinite(ln) || ln < -180 || ln > 180) return null
   if (!Number.isInteger(r) || r < 1 || r > 500) return null
   return { lat: la, lng: ln, radius: r }
+}
+
+/** Initial bearing in degrees (0-360) from point a to point b. */
+export function bearingDeg(aLat: number, aLng: number, bLat: number, bLng: number): number {
+  const rad = (d: number) => (d * Math.PI) / 180
+  const y = Math.sin(rad(bLng - aLng)) * Math.cos(rad(bLat))
+  const x = Math.cos(rad(aLat)) * Math.sin(rad(bLat)) - Math.sin(rad(aLat)) * Math.cos(rad(bLat)) * Math.cos(rad(bLng - aLng))
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360
+}
+
+/** First page (1-based) likely to hold a frame, since pages are contiguous runs of sequenceIndex. */
+export function startPage(index: number): number {
+  return Math.max(1, Math.floor(index / ITEMS_PER_PAGE) + 1)
+}
+
+/**
+ * After loading `page` while looking for `index`, which page to try next (null = give up/found).
+ * Handles sequences whose indexes have gaps so a page does not align with floor(index / size).
+ */
+export function nextSearchPage(index: number, loaded: Frame[], page: number): number | null {
+  if (!loaded.length) return page > 1 ? page - 1 : null
+  if (loaded.some(f => f.index === index)) return null
+  const min = Math.min(...loaded.map(f => f.index)), max = Math.max(...loaded.map(f => f.index))
+  if (index < min) return page > 1 ? page - 1 : null
+  if (index > max) return page + 1
+  return null // index falls in a gap on this page
 }

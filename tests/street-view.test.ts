@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseCoords, parseFrame, parseFrames, rankCandidates, haversineM } from '../src/lib/kartaview/frame'
+import { parseCoords, parseFrame, parseFrames, rankCandidates, haversineM, bearingDeg, startPage, nextSearchPage } from '../src/lib/kartaview/frame'
 
 const raw = (o: Record<string, unknown> = {}) => ({
   id: '616387694', sequenceId: '2103250', sequenceIndex: '446', lat: '-6.193936', lng: '106.849297',
@@ -41,4 +41,25 @@ test('parseCoords validation', () => {
 })
 test('haversine ~111km per degree latitude', () => {
   assert.ok(Math.abs(haversineM(0, 0, 1, 0) - 111195) < 200)
+})
+
+test('SPHERE projection is a panorama candidate; flat photo uses travel direction from headers', () => {
+  assert.equal(parseFrame(raw({ projection: 'SPHERE', fieldOfView: '360', heading: '95.5', headers: '0.00' }))!.isPanorama, true)
+  assert.equal(parseFrame(raw({ projection: 'SPHERE', heading: '95.5', headers: '0' }))!.heading, 95.5)
+  assert.equal(parseFrame(raw({ projection: 'PLANE', heading: '0', headers: '149.62' }))!.heading, 149.62)
+  assert.equal(parseFrame(raw({ heading: '0', headers: '0' }))!.heading, null)
+})
+test('bearing between points', () => {
+  assert.ok(Math.abs(bearingDeg(0, 0, 0, 1) - 90) < 0.01)
+  assert.ok(Math.abs(bearingDeg(0, 0, 1, 0) - 0) < 0.01)
+  assert.ok(Math.abs(bearingDeg(0, 0, -1, 0) - 180) < 0.01)
+})
+test('mid-route start page and gap-aware page search', () => {
+  assert.equal(startPage(0), 1); assert.equal(startPage(49), 1); assert.equal(startPage(446), 9)
+  const fr = (ix: number[]) => parseFrames(ix.map(i => raw({ id: String(i + 1), sequenceIndex: String(i) })))
+  assert.equal(nextSearchPage(446, fr([446, 447]), 9), null)
+  assert.equal(nextSearchPage(446, fr([500, 501]), 9), 8)
+  assert.equal(nextSearchPage(446, fr([100, 101]), 9), 10)
+  assert.equal(nextSearchPage(10, fr([0, 1, 20, 21]), 1), null) // gap: give up, keep the selected frame
+  assert.equal(nextSearchPage(5, fr([60]), 1), null) // cannot go before page 1
 })

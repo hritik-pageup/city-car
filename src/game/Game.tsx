@@ -114,7 +114,7 @@ export default function Game(){
  <p>Best {time(best)} · {points} drift pts</p><div className="buttons"><button className="primary" onClick={start}>Retry</button><button onClick={resume}>Free drive</button></div><button className="row" onClick={home}>Main menu</button></>:<>
  <p>Pass through Start and all three gates in order. Drive beside the arch to explore.</p>
  <div className="grid grid-cols-2 gap-3 my-6">{controls.map(([k,v])=><div key={v}><kbd>{k}</kbd> {v}</div>)}</div>
- {mode==='pause'&&<><div className="buttons"><button className="primary" onClick={resume}>Resume</button>{settings}</div>{route===REAL&&<button className="row" onClick={navigate}>Navigate to a place<small>Press N while driving</small></button>}<button className="row" onClick={start}>Restart</button><button className="row" onClick={home}>Main menu</button></>}
+ {mode==='pause'&&<><div className="buttons"><button className="primary" onClick={resume}>Resume</button>{settings}</div>{route===REAL&&<button className="row" onClick={navigate}>Navigate to a place<small>Press N while driving</small></button>}{route===REAL&&<button className="row" onClick={()=>{const {lat,lng}=toLatLng(car.x,car.z);location.href='/street-view?lat='+lat.toFixed(6)+'&lng='+lng.toFixed(6)}}>Street view here<small>Real photos near your car</small></button>}<button className="row" onClick={start}>Restart</button><button className="row" onClick={home}>Main menu</button></>}
  </>}
  </article></div>}
  </main>
