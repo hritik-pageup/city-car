@@ -6,8 +6,11 @@ export const cars=[
  {name:'Vela GT',type:'Balanced coupe',power:10,turn:1,grip:1},
  {name:'Kite RS',type:'Agile hatchback',power:9,turn:1.16,grip:1.05},
  {name:'Orion X',type:'All-wheel drive',power:11,turn:.94,grip:1.3},
- {name:'Rook V8',type:'Torque fastback',power:12,turn:.88,grip:.8}]
-export const paint=['#853cff','#00bddd','#ff2757','#ff8b21','#d7e7ff']
+ {name:'Rook V8',type:'Torque fastback',power:12,turn:.88,grip:.8},
+ {name:'Auto Rickshaw',type:'Three-wheeler · BS6',power:5,turn:1.25,grip:.85}]
+export const AUTO=4
+export const paint=['#853cff','#00bddd','#ff2757','#ff8b21','#d7e7ff','#5a6a30','#f2b705']
+export const paintNames=['Violet','Cyan','Crimson','Orange','Silver','Olive','Yellow']
 export type Point={x:number,z:number}
 export function path(nodes:number[][],closed=false,offset=0){
  const curve=new CatmullRomCurve3(nodes.map(([x,z])=>new Vector3(x+offset,0,z)),closed)

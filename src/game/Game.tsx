@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react'
 import dynamic from 'next/dynamic'
 import {useGame,usePrefs,set,save,keys,actions} from './input/state'
-import {cars,districts,paint,loops} from './world/roads'
+import {cars,districts,paint,paintNames,loops} from './world/roads'
 import {poster} from './rendering/poster'
 import {time} from './events/trial'
 import {unlock,sound} from './audio/audio'
@@ -95,7 +95,7 @@ export default function Game(){
  <h2>{overlay||(mode==='pause'?'Paused':'Finish')}</h2>
  {overlay==='Garage'?<>
  {cars.map((car,i)=><button key={i} className={'row '+(i===model?'selected':'')} onClick={()=>save({model:i})}>{car.name}<small>{car.type}</small></button>)}
- <div className="flex gap-4 my-6">{paint.map((p,i)=><button key={i} aria-label={['Violet','Cyan','Crimson','Orange','Silver'][i]} className={'swatch '+(color===i?'chosen':'')} style={{background:p}} onClick={()=>save({color:i})}/>)}</div>
+ <div className="flex gap-4 my-6">{paint.map((p,i)=><button key={i} aria-label={paintNames[i]} className={'swatch '+(color===i?'chosen':'')} style={{background:p}} onClick={()=>save({color:i})}/>)}</div>
  <button className="primary" onClick={close}>Done</button></>:overlay==='Real Map'?<>
  <p>Drive anywhere in the real world. Search a place, paste a Google Maps link, or enter coordinates. Roads and buildings come from OpenStreetMap.</p>
  <form className="search" onSubmit={e=>{e.preventDefault();if(!busy)go(query,dest)}}>

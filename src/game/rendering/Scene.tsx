@@ -5,7 +5,8 @@ import * as T from 'three'
 import {city} from './city'
 import {Drive,Clock} from '../simulation/drive'
 import {useGame,usePrefs,set,finish,keys,actions} from '../input/state'
-import {paint,type Point} from '../world/roads'
+import {paint,AUTO,type Point} from '../world/roads'
+import {autoMesh} from './auto'
 import {REAL,getMap,toLatLng,car as here,route as plan} from '../world/realmap'
 import {realCity} from './realcity'
 import {sound} from '../audio/audio'
@@ -101,7 +102,7 @@ function World({hud}:{hud:React.RefObject<HTMLDivElement|null>}){
  const real=route===REAL&&getMap()
  const world=useMemo(()=>real?realCity(real):city(route),[route,real])
  const sim=useMemo(()=>new Drive(route,model,weather>0),[route,model,weather])
- const car=useMemo(()=>carMesh(paint[color]),[color])
+ const car=useMemo(()=>model===AUTO?autoMesh(paint[color]):carMesh(paint[color]),[color,model])
  const clock=useMemo(()=>new Clock(),[])
  const {camera}=useThree()
  const navAt=useRef(-9)
