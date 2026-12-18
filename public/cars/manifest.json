@@ -1,0 +1,22 @@
+{
+  "vela": {
+    "lengthMeters": 4.6,
+    "triangles": 1332,
+    "parts": 74
+  },
+  "kite": {
+    "lengthMeters": 3.9,
+    "triangles": 1296,
+    "parts": 71
+  },
+  "orion": {
+    "lengthMeters": 4.48,
+    "triangles": 1332,
+    "parts": 74
+  },
+  "rook": {
+    "lengthMeters": 4.98,
+    "triangles": 1332,
+    "parts": 74
+  }
+}

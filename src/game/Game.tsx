@@ -1,0 +1,93 @@
+'use client'
+import {useEffect,useRef} from 'react'
+import dynamic from 'next/dynamic'
+import {useGame,usePrefs,set,save,keys,actions} from './input/state'
+import {cars,districts,paint,loops} from './world/roads'
+import {poster} from './rendering/poster'
+import {time} from './events/trial'
+import {unlock,sound} from './audio/audio'
+const Scene=dynamic(()=>import('./rendering/Scene'),{ssr:false})
+const paths={
+ sound:'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14',
+ mute:'M3 9h4l5-4v14l-5-4H3z M16 9l6 6m0-6-6 6',
+ settings:'M4 7h6m4 0h6M4 17h10m4 0h2 M10 4h4v6h-4zM14 14h4v6h-4z',
+ car:'M3 16v-5l2-1 2-5h10l2 5 2 1v5H3z M5 16v3m14-3v3M5 10h14M6 13h2m8 0h2',
+ pin:'M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13z M15 9a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+ arrow:'M3 12h17m-7-7 7 7-7 7',close:'M5 5l14 14M5 19 19 5',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 6v6l4 2'}
+function Icon({id}:{id:keyof typeof paths}){return <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round"><path d={paths[id]}/></svg>}
+const controls=[['W / ↑','Accelerate'],['S / ↓','Brake & reverse'],['A D / ← →','Steer'],['Space','Handbrake'],['C','Camera'],['R','Recover'],['T','City tour'],['Esc','Pause']]
+function start(){
+ unlock();keys.clear();Object.assign(actions,{camera:0,tour:false,recover:false})
+ history.replaceState(null,'','/play')
+ set(s=>({mode:'drive',session:s.session+1,overlay:'',ready:false}))
+}
+function home(){history.replaceState(null,'','/');set({mode:'home',overlay:''})}
+function pause(){keys.clear();sound(false);set({mode:'pause'})}
+function resume(){unlock();set({mode:'drive',overlay:''})}
+function close(){set({overlay:''})}
+export default function Game(){
+ const {mode,overlay,elapsed,points,ready,session}=useGame()
+ const prefs=usePrefs(),{model,color,route,records,weather,quality}=prefs
+ const canvas=useRef<HTMLCanvasElement>(null)
+ const best=records[route+'-'+model]
+ useEffect(()=>{
+ usePrefs.persist.rehydrate()
+ function blur(){keys.clear();if(useGame.getState().mode==='drive')pause()}
+ function down(e:KeyboardEvent){
+ const {mode,overlay}=useGame.getState()
+ if(e.repeat)return
+ if(e.code==='Escape'){if(overlay)close();else if(mode==='drive')pause();else if(mode==='pause')resume();return}
+ if(overlay)return
+ if(mode==='home'&&e.code==='Enter'&&!(e.target instanceof HTMLButtonElement))start()
+ if(mode!=='drive')return
+ e.preventDefault();keys.add(e.code)
+ if(e.code==='KeyC')actions.camera=(actions.camera+1)%4
+ if(e.code==='KeyR')actions.recover=true
+ if(e.code==='KeyT')actions.tour=!actions.tour
+ }
+ function up(e:KeyboardEvent){keys.delete(e.code)}
+ window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur)
+ return ()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);sound(false)}
+ },[])
+ useEffect(()=>{if(canvas.current)poster(canvas.current,paint[color],model,weather>0)},[mode,model,color,weather])
+ useEffect(()=>{if(mode!=='drive')sound(false)},[mode])
+ const settings=<button className="square" aria-label="Settings" onClick={()=>set({overlay:'Settings'})}><Icon id="settings"/></button>
+ const garage=()=>set({overlay:'Garage'})
+ return <main>
+ {mode==='home'?<>
+ <canvas ref={canvas} className="art"/>
+ <header><div className="brand"><i/>JBP</div><div className="flex gap-3"><button className="square" aria-label={prefs.sound?'Mute':'Enable sound'} onClick={()=>save({sound:!prefs.sound})}><Icon id={prefs.sound?'sound':'mute'}/></button>{settings}</div></header>
+ <section className="hero">
+ <div className="eyebrow"><span/> JABALPUR · MADHYA PRADESH</div>
+ <h1>JABALPUR<br/><strong>RACING</strong></h1>
+ <div className="buttons"><button className="primary" onClick={start}>Drive <Icon id="arrow"/></button><button onClick={garage}><Icon id="car"/> Garage</button></div>
+ </section>
+ <footer>
+ <button onClick={()=>set({overlay:'District'})}><Icon id="pin"/><div><small>District</small>{districts[route]}</div>⌄</button>
+ <button onClick={garage}><Icon id="car"/><div><small>Vehicle</small>{cars[model].name}</div>⌄</button>
+ <div><Icon id="clock"/><div><small>Personal best</small>{time(best)}</div></div>
+ <button className="controls" onClick={()=>set({overlay:'Controls'})}><kbd>⌨</kbd> Controls</button>
+ </footer></>:<>
+ <Scene key={session}/>
+ {!ready&&<div className="loading">Building city…</div>}
+ </>}
+ {(overlay||mode==='pause'||mode==='result')&&<div className="veil"><article role="dialog" aria-label={overlay||mode}>
+ {overlay&&<button aria-label="Close" className="square close" onClick={close}><Icon id="close"/></button>}
+ <h2>{overlay||(mode==='pause'?'Paused':'Finish')}</h2>
+ {overlay==='Garage'?<>
+ {cars.map((car,i)=><button key={i} className={'row '+(i===model?'selected':'')} onClick={()=>save({model:i})}>{car.name}<small>{car.type}</small></button>)}
+ <div className="flex gap-4 my-6">{paint.map((p,i)=><button key={i} aria-label={['Violet','Cyan','Crimson','Orange','Silver'][i]} className={'swatch '+(color===i?'chosen':'')} style={{background:p}} onClick={()=>save({color:i})}/>)}</div>
+ <button className="primary" onClick={close}>Done</button></>:overlay==='District'?districts.map((d,i)=><button key={i} className={'row '+(route===i?'selected':'')} onClick={()=>{save({route:i});close()}}>{d}<small>{((loops[i].length-1)/200).toFixed(2)} km</small></button>):overlay==='Settings'?<>
+ <button className="row" onClick={()=>save({weather:(weather+1)%3})}>Weather <b>{['Clear','Rain','Storm'][weather]}</b></button>
+ <button className="row" onClick={()=>save({quality:(quality+1)%3})}>Graphics <b>{['Low','Medium','High'][quality]}</b></button>
+ <button className="row" onClick={()=>save({sound:!prefs.sound})}>Sound <b>{prefs.sound?'On':'Off'}</b></button>
+ <button className="row" onClick={()=>save({blur:!prefs.blur})}>Speed blur <b>{prefs.blur?'On':'Off'}</b></button></>:mode==='result'?<>
+ <p>{districts[route]} · {cars[model].name}</p><h2>{time(elapsed)}</h2>
+ <p>Best {time(best)} · {points} drift pts</p><div className="buttons"><button className="primary" onClick={start}>Retry</button><button onClick={resume}>Free drive</button></div><button className="row" onClick={home}>Main menu</button></>:<>
+ <p>Pass through Start and all three gates in order. Drive beside the arch to explore.</p>
+ <div className="grid grid-cols-2 gap-3 my-6">{controls.map(([k,v])=><div key={v}><kbd>{k}</kbd> {v}</div>)}</div>
+ {mode==='pause'&&<><div className="buttons"><button className="primary" onClick={resume}>Resume</button>{settings}</div><button className="row" onClick={start}>Restart</button><button className="row" onClick={home}>Main menu</button></>}
+ </>}
+ </article></div>}
+ </main>
+}
