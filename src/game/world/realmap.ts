@@ -1,4 +1,6 @@
 import type {Point} from './roads'
+import {VectorTile} from '@mapbox/vector-tile'
+import {PbfReader} from 'pbf'
 // Real-world map data from OpenStreetMap (the same road/building data Google Maps users see on the ground).
 // Local frame: metres, origin at the chosen location, +x east, -z north (matches the game's yaw convention).
 export const REAL=3
@@ -40,7 +42,7 @@ export async function resolve(input:string):Promise<Place>{
 }
 const servers=['https://overpass-api.de/api/interpreter','https://lz4.overpass-api.de/api/interpreter','https://z.overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.openstreetmap.ru/api/interpreter','https://overpass.nchc.org.tw/api/interpreter','https://overpass.osm.jp/api/interpreter']
 type Way={type:string,tags?:Record<string,string>,geometry?:{lat:number,lon:number}[]}
-export async function load(place:Place):Promise<RealMap>{
+async function fromOverpass(place:Place):Promise<RealMap>{
  const {lat,lng}=place,a=`(around:${RADIUS},${lat},${lng})`
  const q=`[out:json][timeout:30];(way["highway"]${a};way["building"]${a};way["leisure"~"^(park|garden|pitch)$"]${a};way["natural"="water"]${a};way["waterway"="riverbank"]${a};);out tags geom;`
  // Public Overpass mirrors are flaky, so ask them all at once and take the first valid answer.
@@ -73,6 +75,56 @@ export async function load(place:Place):Promise<RealMap>{
  map.areas.push({pts:pts.slice(0,-1),kind:t.natural==='water'||t.waterway?'water':'park'})
  }
  }
+ return map
+}
+
+// Primary source: OpenFreeMap vector tiles (OpenStreetMap data, no key, CORS enabled, one CDN so it works where Overpass does not).
+const Z=14
+async function fromTiles(place:Place):Promise<RealMap>{
+ const {lat,lng}=place,kx=mLng(lat),n=2**Z
+ const tx=(lo:number)=>Math.floor((lo+180)/360*n)
+ const ty=(la:number)=>{const r=la*Math.PI/180;return Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n)}
+ const dLat=RADIUS/M_LAT,dLng=RADIUS/kx
+ const xs:number[]=[],ys:number[]=[]
+ for(let x=tx(lng-dLng);x<=tx(lng+dLng);x++)xs.push(x)
+ for(let y=ty(lat+dLat);y<=ty(lat-dLat);y++)ys.push(y)
+ const meta=await (await fetch('https://tiles.openfreemap.org/planet')).json() as {tiles:string[]}
+ const map:RealMap={name:place.name,lat,lng,roads:[],buildings:[],areas:[]}
+ const conv=(c:number[][]):Point[]=>c.map(([lo,la])=>({x:(lo-lng)*kx,z:-(la-lat)*M_LAT}))
+ const near=(pts:Point[])=>pts.some(p=>Math.hypot(p.x,p.z)<RADIUS+60)
+ const cls:Record<string,string>={motorway:'motorway',trunk:'trunk',primary:'primary',secondary:'secondary',tertiary:'tertiary',minor:'residential',service:'service',track:'track',path:'footway'}
+ for(const x of xs)for(const y of ys){
+ const r=await fetch(meta.tiles[0].replace('{z}',String(Z)).replace('{x}',String(x)).replace('{y}',String(y)))
+ if(r.status===404)continue
+ if(!r.ok)throw new Error('tiles '+r.status)
+ const tile=new VectorTile(new PbfReader(new Uint8Array(await r.arrayBuffer())))
+ const each=(name:string,f:(p:Record<string,any>,g:any)=>void)=>{const l=tile.layers[name];if(l)for(let i=0;i<l.length;i++){const ft=l.feature(i);f(ft.properties,ft.toGeoJSON(x,y,Z).geometry)}}
+ const rings=(g:any):number[][][]=>g.type==='Polygon'?[g.coordinates[0]]:g.type==='MultiPolygon'?g.coordinates.map((c:number[][][])=>c[0]):[]
+ const lines=(g:any):number[][][]=>g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[]
+ each('transportation',(p,g)=>{
+ const k=cls[p.class];if(!k||p.brunnel==='tunnel')return
+ const [width,rank]=widths[k]
+ for(const l of lines(g)){const pts=conv(l);if(near(pts))map.roads.push({pts,width:p.class==='minor'&&p.service?5:width,rank,drive:!noDrive.has(k)})}
+ })
+ each('building',(p,g)=>{
+ for(const rg of rings(g)){
+ const pts=conv(rg).slice(0,-1);if(pts.length<3||!near(pts))continue
+ // Buildings are clipped per tile, so keep each only in the tile that holds its centre.
+ const cx=pts.reduce((a,q)=>a+q.x,0)/pts.length/kx+lng,cz=lat-pts.reduce((a,q)=>a+q.z,0)/pts.length/M_LAT
+ if(tx(cx)!==x||ty(cz)!==y)continue
+ map.buildings.push({pts,h:Math.max(3,+p.render_height||8)})
+ }
+ })
+ each('water',(p,g)=>{for(const rg of rings(g)){const pts=conv(rg).slice(0,-1);if(near(pts))map.areas.push({pts,kind:'water'})}})
+ each('park',(p,g)=>{for(const rg of rings(g)){const pts=conv(rg).slice(0,-1);if(near(pts))map.areas.push({pts,kind:'park'})}})
+ each('landcover',(p,g)=>{if(p.class==='grass'||p.class==='wood')for(const rg of rings(g)){const pts=conv(rg).slice(0,-1);if(near(pts))map.areas.push({pts,kind:'park'})}})
+ }
+ return map
+}
+export async function load(place:Place):Promise<RealMap>{
+ let map:RealMap|null=null,why=''
+ try{map=await fromTiles(place);if(!map.roads.some(r=>r.drive))map=null}catch(e){why=e instanceof Error?e.message:String(e)}
+ if(!map)try{map=await fromOverpass(place)}catch(e){if(!why)throw e;throw new Error('Map data unavailable ('+why+'; '+(e instanceof Error?e.message:String(e))+')')}
  if(!map.roads.some(r=>r.drive))throw new Error('No drivable roads found there. Try a spot inside a town or city.')
  index(map)
  current=map
