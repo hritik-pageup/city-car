@@ -6,7 +6,7 @@ import {city} from './city'
 import {Drive,Clock} from '../simulation/drive'
 import {useGame,usePrefs,set,finish,keys,actions} from '../input/state'
 import {paint,type Point} from '../world/roads'
-import {REAL,getMap,toLatLng,route as plan} from '../world/realmap'
+import {REAL,getMap,toLatLng,car as here,route as plan} from '../world/realmap'
 import {realCity} from './realcity'
 import {sound} from '../audio/audio'
 import {time} from '../events/trial'
@@ -89,6 +89,10 @@ function drawMini(map:NonNullable<ReturnType<typeof getMap>>,x:number,z:number,y
  if(nav){c.strokeStyle='#1a73e8';c.lineWidth=9;c.beginPath();nav.forEach((p,i)=>i?c.lineTo(p.x,p.z):c.moveTo(p.x,p.z));c.stroke()}
  if(map.dest){c.fillStyle='#e8352a';c.strokeStyle='#fff';c.lineWidth=5;c.beginPath();c.arc(map.dest.x,map.dest.z,14,0,7);c.fill();c.stroke()}
  c.restore()
+ if(map.dest&&Math.hypot(map.dest.x-x,map.dest.z-z)>118){
+  const a=head({x,z},map.dest)-yaw,px=S/2+Math.sin(a)*86,pz=S/2-Math.cos(a)*86
+  c.save();c.translate(px,pz);c.rotate(a);c.fillStyle='#e8352a';c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.moveTo(0,-10);c.lineTo(9,8);c.lineTo(0,3);c.lineTo(-9,8);c.closePath();c.fill();c.stroke();c.restore()
+ }
  c.fillStyle='#ff5a1f';c.beginPath();c.moveTo(S/2,S*.62-10);c.lineTo(S/2+7,S*.62+8);c.lineTo(S/2-7,S*.62+8);c.fill()
  c.strokeStyle='#fff';c.lineWidth=3;c.beginPath();c.arc(S/2,S/2,S/2-2,0,7);c.stroke()
 }
@@ -115,7 +119,7 @@ function World({hud}:{hud:React.RefObject<HTMLDivElement|null>}){
  }
  const s=Math.sin(sim.yaw),c=Math.cos(sim.yaw),fx=s,fz=-c
  car.position.set(sim.x,0,sim.z);car.rotation.set(sim.pitch,-sim.yaw,0,'YXZ')
- world.shadow.rotation.z=-sim.yaw
+ world.shadow.rotation.z=-sim.yaw;here.x=sim.x;here.z=sim.z
  world.update(sim.x,sim.z,t.current,sim.trial.next,weather,quality)
  const cam=actions.camera,cp=camera as T.PerspectiveCamera
  let target:[number,number,number],lookAt:[number,number,number]
@@ -148,7 +152,7 @@ function World({hud}:{hud:React.RefObject<HTMLDivElement|null>}){
  const tr=sim.trial,gates=tr.arches.length
  if(real){
  const {lat,lng}=toLatLng(sim.x,sim.z)
- hud.current.innerHTML=`<b>${Math.round(Math.abs(sim.v)*3.6)}</b> km/h<br><small>${real.name.replace(/[&<>"']/g,'')}<br>${lat.toFixed(5)}, ${lng.toFixed(5)}</small>`
+ hud.current.innerHTML=`<b>${Math.round(Math.abs(sim.v)*3.6)}</b> km/h<br><small>${real.name.replace(/[&<>"']/g,'')}<br>${real.dest?'':'Press N to set a destination<br>'}${lat.toFixed(5)}, ${lng.toFixed(5)}</small>`
  }else
  hud.current.innerHTML=`<b>${Math.round(Math.abs(sim.v)*3.6)}</b> km/h<br>${time(tr.elapsed)}<br>`+
  `<small>${tr.next?'Gate '+tr.next+'/'+(gates-1):'Go through START'} · ${tr.score} pts${tr.missed?' · missed':''}</small>`

@@ -12,6 +12,7 @@ export type Area={pts:Point[],kind:'park'|'water'}
 export type RealMap={name:string,lat:number,lng:number,radius:number,start:Point,dest:Point|null,destName:string,roads:Road[],buildings:Building[],areas:Area[]}
 let current:RealMap|null=null
 export const getMap=()=>current
+export const car={x:0,z:0} // live car position, so the UI can start a route from here
 const widths:Record<string,[number,number]>={motorway:[16,5],trunk:[15,5],primary:[13,4],secondary:[11,3],tertiary:[9,2],unclassified:[8,1],residential:[8,1],living_street:[6,1],service:[5,0],track:[4,0],pedestrian:[5,0],footway:[2.5,0],path:[2,0],cycleway:[2.5,0],steps:[2,0]}
 const noDrive=new Set(['footway','path','cycleway','steps','pedestrian','track'])
 const M_LAT=110540
@@ -103,7 +104,7 @@ async function fromTiles(place:Place,radius:number):Promise<RealMap>{
  const rings=(g:any):number[][][]=>g.type==='Polygon'?[g.coordinates[0]]:g.type==='MultiPolygon'?g.coordinates.map((c:number[][][])=>c[0]):[]
  const lines=(g:any):number[][][]=>g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[]
  each('transportation',(p,g)=>{
- const k=cls[p.class];if(!k||p.brunnel==='tunnel')return
+ const k=cls[p.class];if(!k)return
  const [width,rank]=widths[k]
  for(const l of lines(g)){const pts=conv(l);if(near(pts))map.roads.push({pts,width:p.class==='minor'&&p.service?5:width,rank,drive:!noDrive.has(k)})}
  })
@@ -210,7 +211,7 @@ export function toLatLng(x:number,z:number){
  return {lat:current.lat-z/M_LAT,lng:current.lng+x/mLng(current.lat)}
 }
 
-// Road graph for routing. Roads are densified to ~12 m so a start or end point always sits on a node.
+// Road graph for routing. Roads are densified to ~8 m so a start or end point always sits on a node.
 type Node={x:number,z:number,edges:{to:number,d:number}[]}
 let nodes:Node[]=[]
 function graph(map:RealMap){
@@ -226,7 +227,7 @@ function graph(map:RealMap){
  const dense:Point[]=[]
  for(let i=0;i<r.pts.length;i++){
  dense.push(r.pts[i])
- if(i<r.pts.length-1){const a=r.pts[i],b=r.pts[i+1],k=Math.floor(Math.hypot(b.x-a.x,b.z-a.z)/12);for(let j=1;j<=k;j++)dense.push({x:a.x+(b.x-a.x)*j/(k+1),z:a.z+(b.z-a.z)*j/(k+1)})}
+ if(i<r.pts.length-1){const a=r.pts[i],b=r.pts[i+1],k=Math.floor(Math.hypot(b.x-a.x,b.z-a.z)/8);for(let j=1;j<=k;j++)dense.push({x:a.x+(b.x-a.x)*j/(k+1),z:a.z+(b.z-a.z)*j/(k+1)})}
  }
  for(const p of dense){
  const n=node(p)
@@ -234,6 +235,16 @@ function graph(map:RealMap){
  prev=n
  }
  }
+ // Tile seams and T-junctions rarely share exact vertices, so join nodes of different roads that nearly touch.
+ const L=4.5,cells=new Map<string,number[]>()
+ nodes.forEach((n,i)=>{
+ const cx=Math.floor(n.x/L),cz=Math.floor(n.z/L)
+ for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)for(const j of cells.get((cx+dx)+','+(cz+dz))||[]){
+ const d=Math.hypot(n.x-nodes[j].x,n.z-nodes[j].z)
+ if(d<L&&!n.edges.some(e=>e.to===j)){n.edges.push({to:j,d:d+1});nodes[j].edges.push({to:i,d:d+1})}
+ }
+ const k=cx+','+cz;if(!cells.has(k))cells.set(k,[]);cells.get(k)!.push(i)
+ })
 }
 function snap(p:Point){
  let best=-1,bd=Infinity

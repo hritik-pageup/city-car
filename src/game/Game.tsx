@@ -6,7 +6,7 @@ import {cars,districts,paint,loops} from './world/roads'
 import {poster} from './rendering/poster'
 import {time} from './events/trial'
 import {unlock,sound} from './audio/audio'
-import {REAL,getMap,resolve,load} from './world/realmap'
+import {REAL,getMap,resolve,load,car,toLatLng} from './world/realmap'
 const Scene=dynamic(()=>import('./rendering/Scene'),{ssr:false})
 const paths={
  sound:'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14',
@@ -16,7 +16,7 @@ const paths={
  pin:'M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13z M15 9a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
  arrow:'M3 12h17m-7-7 7 7-7 7',close:'M5 5l14 14M5 19 19 5',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 6v6l4 2'}
 function Icon({id}:{id:keyof typeof paths}){return <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round"><path d={paths[id]}/></svg>}
-const controls=[['W / ↑','Accelerate'],['S / ↓','Brake & reverse'],['A D / ← →','Steer'],['Space','Handbrake'],['C','Camera'],['R','Recover'],['T','City tour'],['Esc','Pause']]
+const controls=[['W / ↑','Accelerate'],['S / ↓','Brake & reverse'],['A D / ← →','Steer'],['Space','Handbrake'],['C','Camera'],['R','Recover'],['T','City tour'],['N','Navigate (real map)'],['Esc','Pause']]
 function start(){
  if(usePrefs.getState().route===REAL&&!getMap()){set({overlay:'Real Map'});return}
  unlock();keys.clear();Object.assign(actions,{camera:0,tour:false,recover:false})
@@ -42,6 +42,12 @@ export default function Game(){
  await load(p,d);save({route:REAL});setBusy(false);setStatus('');start()
  }catch(e){setBusy(false);setStatus(e instanceof Error?e.message:'Something went wrong.')}
  }
+ function navigate(){
+ const {lat,lng}=toLatLng(car.x,car.z)
+ setQuery(lat.toFixed(5)+', '+lng.toFixed(5));setDest('');setStatus('')
+ if(useGame.getState().mode==='drive')pause()
+ set({overlay:'Real Map'})
+ }
  useEffect(()=>{
  usePrefs.persist.rehydrate()
  function blur(){keys.clear();if(useGame.getState().mode==='drive')pause()}
@@ -53,6 +59,7 @@ export default function Game(){
  if(mode==='home'&&e.code==='Enter'&&!(e.target instanceof HTMLButtonElement))start()
  if(mode!=='drive')return
  e.preventDefault();keys.add(e.code)
+ if(e.code==='KeyN'&&usePrefs.getState().route===REAL){navigate();return}
  if(e.code==='KeyC')actions.camera=(actions.camera+1)%4
  if(e.code==='KeyR')actions.recover=true
  if(e.code==='KeyT')actions.tour=!actions.tour
@@ -107,7 +114,7 @@ export default function Game(){
  <p>Best {time(best)} · {points} drift pts</p><div className="buttons"><button className="primary" onClick={start}>Retry</button><button onClick={resume}>Free drive</button></div><button className="row" onClick={home}>Main menu</button></>:<>
  <p>Pass through Start and all three gates in order. Drive beside the arch to explore.</p>
  <div className="grid grid-cols-2 gap-3 my-6">{controls.map(([k,v])=><div key={v}><kbd>{k}</kbd> {v}</div>)}</div>
- {mode==='pause'&&<><div className="buttons"><button className="primary" onClick={resume}>Resume</button>{settings}</div><button className="row" onClick={start}>Restart</button><button className="row" onClick={home}>Main menu</button></>}
+ {mode==='pause'&&<><div className="buttons"><button className="primary" onClick={resume}>Resume</button>{settings}</div>{route===REAL&&<button className="row" onClick={navigate}>Navigate to a place<small>Press N while driving</small></button>}<button className="row" onClick={start}>Restart</button><button className="row" onClick={home}>Main menu</button></>}
  </>}
  </article></div>}
  </main>
