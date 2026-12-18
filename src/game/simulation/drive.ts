@@ -1,14 +1,16 @@
 import {cars,loops,nearest,pose,width} from '../world/roads'
 import {Trial} from '../events/trial'
+import {REAL,RADIUS,collide,nearestRoad} from '../world/realmap'
 export const dt=1/60
 export class Drive{
  x=0;z=0;yaw=0;v=0;vx=0;vz=0;steer=0;slide=0;slip=0;impact=0;pitch=0;trial:Trial
  constructor(public route:number,public model:number,public wet:boolean){
- Object.assign(this,pose(loops[route],0))
+ if(route===REAL){const r=nearestRoad({x:0,z:0});Object.assign(this,{x:r.x,z:r.z,yaw:r.yaw})}
+ else Object.assign(this,pose(loops[route],0))
  this.trial=new Trial(route)
  }
  recover(){
- const p=nearest(this)
+ const p=this.route===REAL?nearestRoad(this):nearest(this)
  Object.assign(this,{x:p.x,z:p.z,yaw:p.yaw,v:0,vx:0,vz:0,steer:0,slide:0,slip:0,impact:0})
  this.trial.pending=0
  }
@@ -33,6 +35,19 @@ export class Drive{
  this.vx=s*forward+c*lateral;this.vz=-c*forward+s*lateral;this.v=forward
  this.x+=this.vx*h;this.z+=this.vz*h
  this.slip=Math.atan2(Math.abs(lateral),Math.abs(forward)+.01)*180/Math.PI
+ }
+ if(this.route===REAL){
+ // Free roam: no road clamp. Buildings are solid, and the loaded area has a soft edge.
+ const hit=collide(this,1.5)
+ if(hit){
+ this.x=hit.x;this.z=hit.z
+ const dot=this.vx*hit.nx+this.vz*hit.nz
+ if(dot<0){this.vx-=1.5*dot*hit.nx;this.vz-=1.5*dot*hit.nz;this.v*=.8;this.impact=.65}
+ }
+ const r=Math.hypot(this.x,this.z)
+ if(r>RADIUS-25){this.x*=(RADIUS-25)/r;this.z*=(RADIUS-25)/r;this.vx*=.5;this.vz*=.5;this.impact=.65}
+ this.trial.drift(this.v*3.6,this.slip,this.impact>0,dt)
+ return
  }
  const p=nearest(this)
  if(p.d>width-1){

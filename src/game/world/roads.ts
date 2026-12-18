@@ -25,6 +25,7 @@ export function pose(line:Point[],n:number){
 }
 export function gates(id:number){
  const line=loops[id]
+ if(!line)return []
  return [15,.28*line.length,.55*line.length,.79*line.length].map(n=>pose(line,Math.round(n)))
 }
 export const width=13

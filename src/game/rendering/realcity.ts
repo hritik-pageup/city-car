@@ -1,0 +1,92 @@
+import * as T from 'three'
+import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import type {Point} from '../world/roads'
+import type {RealMap} from '../world/realmap'
+
+const walls=['#d8c7a8','#c9b8a0','#e4dccb','#b9a58a','#d1a98c','#bfc6c9','#e0c9a2','#a9b3b8']
+function colored(g:T.BufferGeometry,col:(ny:number)=>T.Color){
+ g.deleteAttribute('uv')
+ const n=g.getAttribute('normal'),c=new Float32Array(n.count*3)
+ for(let i=0;i<n.count;i++){const k=col(n.getY(i));c[i*3]=k.r;c[i*3+1]=k.g;c[i*3+2]=k.b}
+ g.setAttribute('color',new T.BufferAttribute(c,3))
+ return g
+}
+function ribbon(pts:Point[],w:number,y:number){
+ const pos:number[]=[],idx:number[]=[]
+ for(let i=0;i<pts.length;i++){
+ const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)]
+ let dx=b.x-a.x,dz=b.z-a.z;const l=Math.hypot(dx,dz)||1;dx/=l;dz/=l
+ pos.push(pts[i].x-dz*w/2,y,pts[i].z+dx*w/2,pts[i].x+dz*w/2,y,pts[i].z-dx*w/2)
+ if(i){const k=i*2;idx.push(k-2,k+1,k-1,k-2,k,k+1)}
+ }
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx)
+ g.computeVertexNormals();return g
+}
+function dashes(pts:Point[],len:number){
+ const out:Point[][]=[];let n=0
+ for(let i=0;i<pts.length-1;i++){
+ const a=pts[i],b=pts[i+1],d=Math.hypot(b.x-a.x,b.z-a.z),k=Math.max(1,Math.round(d/len))
+ for(let j=0;j<k;j++,n++)if(n%2===0)out.push([{x:a.x+(b.x-a.x)*j/k,z:a.z+(b.z-a.z)*j/k},{x:a.x+(b.x-a.x)*(j+1)/k,z:a.z+(b.z-a.z)*(j+1)/k}])
+ }
+ return out
+}
+export function realCity(map:RealMap){
+ const scene=new T.Group()
+ const flat=new T.MeshBasicMaterial({vertexColors:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1})
+ const ground=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({color:'#9a9c84'}))
+ ground.rotation.x=-Math.PI/2;ground.scale.setScalar(6000);scene.add(ground)
+
+ // Roads, lowest class first so bigger roads draw over junctions.
+ const asphalt=new T.Color('#4b4b50'),paint=new T.Color('#e9e6d8'),walk=new T.Color('#a8a396')
+ const flats:T.BufferGeometry[]=[]
+ const solid=(g:T.BufferGeometry,c:T.Color)=>{
+ const n=g.getAttribute('position').count,col=new Float32Array(n*3)
+ for(let i=0;i<n;i++){col[i*3]=c.r;col[i*3+1]=c.g;col[i*3+2]=c.b}
+ g.setAttribute('color',new T.BufferAttribute(col,3));g.deleteAttribute('normal');g.deleteAttribute('uv');return g
+ }
+ for(const a of map.areas){
+ try{
+ const sh=new T.Shape(a.pts.map(p=>new T.Vector2(p.x,-p.z)))
+ const g=new T.ShapeGeometry(sh);g.rotateX(-Math.PI/2);g.translate(0,a.kind==='water'?.03:.02,0)
+ flats.push(solid(g,new T.Color(a.kind==='water'?'#5b93b8':'#7ea563')))
+ }catch{}
+ }
+ const roads=[...map.roads].sort((a,b)=>a.rank-b.rank)
+ roads.forEach((r,i)=>{
+ const y=.05+r.rank*.012+(i%7)*.001
+ flats.push(solid(ribbon(r.pts,r.width,y),r.drive?asphalt:walk))
+ if(r.drive&&r.width>=8)for(const seg of dashes(r.pts,5))flats.push(solid(ribbon(seg,.22,y+.06),paint))
+ })
+ scene.add(new T.Mesh(mergeGeometries(flats,false)!,flat))
+
+ // Buildings extruded from real footprints.
+ let seed=5;const rand=()=>(seed=seed*16807%2147483647)/2147483647
+ const geos:T.BufferGeometry[]=[]
+ for(const b of map.buildings){
+ try{
+ const sh=new T.Shape(b.pts.map(p=>new T.Vector2(p.x,-p.z)))
+ const g=new T.ExtrudeGeometry(sh,{depth:b.h,bevelEnabled:false});g.rotateX(-Math.PI/2)
+ const wall=new T.Color(walls[Math.floor(rand()*walls.length)]),roof=wall.clone().multiplyScalar(.62)
+ geos.push(colored(g,ny=>ny>.5?roof:wall))
+ }catch{}
+ }
+ if(geos.length)scene.add(new T.Mesh(mergeGeometries(geos,false)!,new T.MeshLambertMaterial({vertexColors:true})))
+
+ const el=document.createElement('canvas');el.width=el.height=128
+ const c=el.getContext('2d')!,gr=c.createRadialGradient(64,64,0,64,64,64)
+ gr.addColorStop(0,'white');gr.addColorStop(.28,'#ffffff88');gr.addColorStop(1,'#ffffff00');c.fillStyle=gr;c.fillRect(0,0,128,128)
+ const shadow=new T.Mesh(new T.PlaneGeometry(),new T.MeshBasicMaterial({color:0,map:new T.CanvasTexture(el),transparent:true,opacity:.9,depthWrite:false}))
+ shadow.rotation.x=-Math.PI/2;shadow.scale.set(5,8,1);scene.add(shadow)
+ const sky=new T.Mesh(new T.SphereGeometry(380,32,32),new T.ShaderMaterial({
+ side:T.BackSide,depthWrite:false,fog:false,
+ vertexShader:'varying vec3 p; void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:`varying vec3 p;void main(){
+ vec3 d=normalize(p);float h=max(0.,d.y);
+ vec3 col=mix(vec3(.86,.9,.95),vec3(.3,.58,.92),smoothstep(0.,.55,h));
+ float r=length(d-normalize(vec3(.3,.5,-1.)));
+ col+=vec3(.4,.3,.1)*smoothstep(.4,0.,r);if(r<.04)col=vec3(1.,.98,.85);
+ gl_FragColor=vec4(col,1.);}`
+ }));scene.add(sky)
+ function update(x:number,z:number){shadow.position.set(x,.2,z);sky.position.set(x,0,z)}
+ return {scene,update,shadow}
+}

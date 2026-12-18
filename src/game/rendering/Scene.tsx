@@ -6,6 +6,8 @@ import {city} from './city'
 import {Drive,Clock} from '../simulation/drive'
 import {useGame,usePrefs,set,finish,keys,actions} from '../input/state'
 import {paint} from '../world/roads'
+import {REAL,getMap,toLatLng} from '../world/realmap'
+import {realCity} from './realcity'
 import {sound} from '../audio/audio'
 import {time} from '../events/trial'
 
@@ -47,7 +49,8 @@ function carMesh(color:string){
 
 function World({hud}:{hud:React.RefObject<HTMLDivElement|null>}){
  const {route,model,color,weather,quality}=usePrefs.getState()
- const world=useMemo(()=>city(route),[route])
+ const real=route===REAL&&getMap()
+ const world=useMemo(()=>real?realCity(real):city(route),[route,real])
  const sim=useMemo(()=>new Drive(route,model,weather>0),[route,model,weather])
  const car=useMemo(()=>carMesh(paint[color]),[color])
  const clock=useMemo(()=>new Clock(),[])
@@ -92,6 +95,10 @@ function World({hud}:{hud:React.RefObject<HTMLDivElement|null>}){
  if(hud.current&&t.current-last.current>.05){
  last.current=t.current
  const tr=sim.trial,gates=tr.arches.length
+ if(real){
+ const {lat,lng}=toLatLng(sim.x,sim.z)
+ hud.current.innerHTML=`<b>${Math.round(Math.abs(sim.v)*3.6)}</b> km/h<br><small>${real.name.replace(/[&<>"']/g,'')}<br>${lat.toFixed(5)}, ${lng.toFixed(5)}</small>`
+ }else
  hud.current.innerHTML=`<b>${Math.round(Math.abs(sim.v)*3.6)}</b> km/h<br>${time(tr.elapsed)}<br>`+
  `<small>${tr.next?'Gate '+tr.next+'/'+(gates-1):'Go through START'} · ${tr.score} pts${tr.missed?' · missed':''}</small>`
  }

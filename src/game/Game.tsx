@@ -1,11 +1,12 @@
 'use client'
-import {useEffect,useRef} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import dynamic from 'next/dynamic'
 import {useGame,usePrefs,set,save,keys,actions} from './input/state'
 import {cars,districts,paint,loops} from './world/roads'
 import {poster} from './rendering/poster'
 import {time} from './events/trial'
 import {unlock,sound} from './audio/audio'
+import {REAL,getMap,resolve,load} from './world/realmap'
 const Scene=dynamic(()=>import('./rendering/Scene'),{ssr:false})
 const paths={
  sound:'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14',
@@ -17,6 +18,7 @@ const paths={
 function Icon({id}:{id:keyof typeof paths}){return <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round"><path d={paths[id]}/></svg>}
 const controls=[['W / ↑','Accelerate'],['S / ↓','Brake & reverse'],['A D / ← →','Steer'],['Space','Handbrake'],['C','Camera'],['R','Recover'],['T','City tour'],['Esc','Pause']]
 function start(){
+ if(usePrefs.getState().route===REAL&&!getMap()){set({overlay:'Real Map'});return}
  unlock();keys.clear();Object.assign(actions,{camera:0,tour:false,recover:false})
  history.replaceState(null,'','/play')
  set(s=>({mode:'drive',session:s.session+1,overlay:'',ready:false}))
@@ -30,6 +32,15 @@ export default function Game(){
  const prefs=usePrefs(),{model,color,route,records,weather,quality}=prefs
  const canvas=useRef<HTMLCanvasElement>(null)
  const best=records[route+'-'+model]
+ const [query,setQuery]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false)
+ const place=route===REAL?(getMap()?.name||'Real map'):districts[route]
+ async function go(text:string){
+ setBusy(true);setStatus('Finding location…')
+ try{
+ const p=await resolve(text);setStatus('Loading roads & buildings around '+p.name+'…')
+ await load(p);save({route:REAL});setBusy(false);setStatus('');start()
+ }catch(e){setBusy(false);setStatus(e instanceof Error?e.message:'Something went wrong.')}
+ }
  useEffect(()=>{
  usePrefs.persist.rehydrate()
  function blur(){keys.clear();if(useGame.getState().mode==='drive')pause()}
@@ -60,10 +71,10 @@ export default function Game(){
  <section className="hero">
  <div className="eyebrow"><span/> JABALPUR · MADHYA PRADESH</div>
  <h1>JABALPUR<br/><strong>RACING</strong></h1>
- <div className="buttons"><button className="primary" onClick={start}>Drive <Icon id="arrow"/></button><button onClick={garage}><Icon id="car"/> Garage</button></div>
+ <div className="buttons"><button className="primary" onClick={start}>Drive <Icon id="arrow"/></button><button onClick={garage}><Icon id="car"/> Garage</button><button onClick={()=>set({overlay:'Real Map'})}><Icon id="pin"/> Real map</button></div>
  </section>
  <footer>
- <button onClick={()=>set({overlay:'District'})}><Icon id="pin"/><div><small>District</small>{districts[route]}</div>⌄</button>
+ <button onClick={()=>set({overlay:'District'})}><Icon id="pin"/><div><small>District</small>{place}</div>⌄</button>
  <button onClick={garage}><Icon id="car"/><div><small>Vehicle</small>{cars[model].name}</div>⌄</button>
  <div><Icon id="clock"/><div><small>Personal best</small>{time(best)}</div></div>
  <button className="controls" onClick={()=>set({overlay:'Controls'})}><kbd>⌨</kbd> Controls</button>
@@ -77,12 +88,20 @@ export default function Game(){
  {overlay==='Garage'?<>
  {cars.map((car,i)=><button key={i} className={'row '+(i===model?'selected':'')} onClick={()=>save({model:i})}>{car.name}<small>{car.type}</small></button>)}
  <div className="flex gap-4 my-6">{paint.map((p,i)=><button key={i} aria-label={['Violet','Cyan','Crimson','Orange','Silver'][i]} className={'swatch '+(color===i?'chosen':'')} style={{background:p}} onClick={()=>save({color:i})}/>)}</div>
- <button className="primary" onClick={close}>Done</button></>:overlay==='District'?districts.map((d,i)=><button key={i} className={'row '+(route===i?'selected':'')} onClick={()=>{save({route:i});close()}}>{d}<small>{((loops[i].length-1)/200).toFixed(2)} km</small></button>):overlay==='Settings'?<>
+ <button className="primary" onClick={close}>Done</button></>:overlay==='Real Map'?<>
+ <p>Drive anywhere in the real world. Search a place, paste a Google Maps link, or enter coordinates. Roads and buildings come from OpenStreetMap.</p>
+ <form className="search" onSubmit={e=>{e.preventDefault();if(!busy)go(query)}}>
+ <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Connaught Place Delhi · 23.18, 79.95 · maps link" autoFocus disabled={busy}/>
+ <button className="primary" disabled={busy}>{busy?'Loading…':'Drive here'}</button>
+ </form>
+ {status&&<p className="status">{status}</p>}
+ {[['Jabalpur Railway Station','Jabalpur'],['India Gate, Delhi','India Gate'],['Times Square, New York','Times Square'],['Shibuya Crossing, Tokyo','Shibuya'],['Piccadilly Circus, London','Piccadilly']].map(([q,n])=><button key={q} disabled={busy} className="row" onClick={()=>{setQuery(q);go(q)}}>{n}<small>{q.split(', ').pop()}</small></button>)}
+ </>:overlay==='District'?<>{districts.map((d,i)=><button key={i} className={'row '+(route===i?'selected':'')} onClick={()=>{save({route:i});close()}}>{d}<small>{((loops[i].length-1)/200).toFixed(2)} km</small></button>)}<button className="row" onClick={()=>set({overlay:'Real Map'})}>Real world map<small>Any location</small></button></>:overlay==='Settings'?<>
  <button className="row" onClick={()=>save({weather:(weather+1)%3})}>Weather <b>{['Clear','Rain','Storm'][weather]}</b></button>
  <button className="row" onClick={()=>save({quality:(quality+1)%3})}>Graphics <b>{['Low','Medium','High'][quality]}</b></button>
  <button className="row" onClick={()=>save({sound:!prefs.sound})}>Sound <b>{prefs.sound?'On':'Off'}</b></button>
  <button className="row" onClick={()=>save({blur:!prefs.blur})}>Speed blur <b>{prefs.blur?'On':'Off'}</b></button></>:mode==='result'?<>
- <p>{districts[route]} · {cars[model].name}</p><h2>{time(elapsed)}</h2>
+ <p>{place} · {cars[model].name}</p><h2>{time(elapsed)}</h2>
  <p>Best {time(best)} · {points} drift pts</p><div className="buttons"><button className="primary" onClick={start}>Retry</button><button onClick={resume}>Free drive</button></div><button className="row" onClick={home}>Main menu</button></>:<>
  <p>Pass through Start and all three gates in order. Drive beside the arch to explore.</p>
  <div className="grid grid-cols-2 gap-3 my-6">{controls.map(([k,v])=><div key={v}><kbd>{k}</kbd> {v}</div>)}</div>

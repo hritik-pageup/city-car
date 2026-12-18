@@ -42,3 +42,8 @@ p{margin:16px 0;color:#d5d5ee;font-size:16px}
 
 
 .art{filter:hue-rotate(48deg) saturate(.95)}
+
+.search{display:flex;gap:10px;margin:18px 0 6px}
+.search input{flex:1;min-width:0;height:50px;padding:0 14px;border-radius:6px;border:1px solid #7667a1;background:#07081c;color:#fff;font-size:15px}
+.search .primary{min-width:0;padding:0 18px;height:50px;font-size:15px;gap:0}
+.status{font-size:14px;color:#ffc27a;margin:8px 0}
