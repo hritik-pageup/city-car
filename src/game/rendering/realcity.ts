@@ -87,6 +87,16 @@ export function realCity(map:RealMap){
  col+=vec3(.4,.3,.1)*smoothstep(.4,0.,r);if(r<.04)col=vec3(1.,.98,.85);
  gl_FragColor=vec4(col,1.);}`
  }));scene.add(sky)
+ // Navigation: glowing route line and a destination beacon.
+ const routeMesh=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({color:'#19c8ff',transparent:true,opacity:.85,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}))
+ routeMesh.frustumCulled=false;scene.add(routeMesh)
+ function setRoute(pts:Point[]|null){routeMesh.geometry.dispose();routeMesh.geometry=pts&&pts.length>1?ribbon(pts,3,.3):new T.BufferGeometry()}
+ if(map.dest){
+ const beam=new T.Mesh(new T.CylinderGeometry(5,5,160,24,1,true),new T.MeshBasicMaterial({color:'#ff4d2e',transparent:true,opacity:.35,depthWrite:false,side:T.DoubleSide}))
+ beam.position.set(map.dest.x,80,map.dest.z);scene.add(beam)
+ const ring=new T.Mesh(new T.RingGeometry(7,9,40),new T.MeshBasicMaterial({color:'#ff4d2e',side:T.DoubleSide}))
+ ring.rotation.x=-Math.PI/2;ring.position.set(map.dest.x,.4,map.dest.z);scene.add(ring)
+ }
  function update(x:number,z:number){shadow.position.set(x,.2,z);sky.position.set(x,0,z)}
- return {scene,update,shadow}
+ return {scene,update,shadow,setRoute}
 }

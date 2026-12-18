@@ -5,8 +5,8 @@ import * as T from 'three'
 import {city} from './city'
 import {Drive,Clock} from '../simulation/drive'
 import {useGame,usePrefs,set,finish,keys,actions} from '../input/state'
-import {paint} from '../world/roads'
-import {REAL,getMap,toLatLng} from '../world/realmap'
+import {paint,type Point} from '../world/roads'
+import {REAL,getMap,toLatLng,route as plan} from '../world/realmap'
 import {realCity} from './realcity'
 import {sound} from '../audio/audio'
 import {time} from '../events/trial'
@@ -48,6 +48,33 @@ function carMesh(color:string){
 }
 
 let miniCanvas:HTMLCanvasElement|null=null
+let nav:Point[]|null=null
+let navEl:HTMLDivElement|null=null
+const turn=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a))
+const head=(a:Point,b:Point)=>Math.atan2(b.x-a.x,-(b.z-a.z))
+/** Arrow angle and text for the route ahead of the car. */
+function guide(map:NonNullable<ReturnType<typeof getMap>>,x:number,z:number,yaw:number){
+ if(!map.dest)return ''
+ const left=Math.hypot(map.dest.x-x,map.dest.z-z)
+ if(left<25)return `<div class="nav"><b>You have arrived</b><span>${map.destName.replace(/[&<>"']/g,'')}</span></div>`
+ if(!nav||nav.length<2)return `<div class="nav"><b>No road route</b><span>${Math.round(left)} m as the crow flies</span></div>`
+ // Resample the route every 8 m, aim at a point ~30 m ahead, and look 300 m ahead for the first real bend.
+ const pts:Point[]=[{x,z}];let acc=0
+ for(let i=1;i<nav.length&&pts.length<60;i++){
+  const a=nav[i-1],b=nav[i],d=Math.hypot(b.x-a.x,b.z-a.z)
+  for(let t=8-acc;t<d;t+=8)pts.push({x:a.x+(b.x-a.x)*t/d,z:a.z+(b.z-a.z)*t/d})
+  acc=(acc+d)%8
+ }
+ const aim=pts[Math.min(4,pts.length-1)]
+ const rel=turn(head({x,z},aim)-yaw)
+ let text='Continue straight',dist=0
+ for(let k=4;k+3<pts.length;k++){
+  const dh=turn(head(pts[k+2],pts[k+3])-head(pts[k-1],pts[k]))
+  if(Math.abs(dh)>.7){dist=k*8;text=(dh>0?'Turn right':'Turn left');break}
+ }
+ const m=(n:number)=>n>=1000?(n/1000).toFixed(1)+' km':Math.round(n/10)*10+' m'
+ return `<div class="nav"><svg width="44" height="44" viewBox="0 0 24 24" style="transform:rotate(${rel}rad);flex:none"><path d="M12 2 21 21l-9-5-9 5z" fill="#19c8ff"/></svg><div><b>${text}${dist?' in '+m(dist):''}</b><span>${m(left)} to ${map.destName.replace(/[&<>"']/g,'')}</span></div></div>`
+}
 function drawMini(map:NonNullable<ReturnType<typeof getMap>>,x:number,z:number,yaw:number){
  const c=miniCanvas?.getContext('2d');if(!c)return
  const S=200,sc=S/260
@@ -59,6 +86,8 @@ function drawMini(map:NonNullable<ReturnType<typeof getMap>>,x:number,z:number,y
  for(const b of map.buildings){if(Math.abs(b.pts[0].x-x)>200||Math.abs(b.pts[0].z-z)>200)continue;c.beginPath();b.pts.forEach((p,i)=>i?c.lineTo(p.x,p.z):c.moveTo(p.x,p.z));c.fill()}
  c.lineCap='round';c.lineJoin='round'
  for(const r of map.roads){c.strokeStyle=r.drive?'#fff':'#c9c3b5';c.lineWidth=r.width*(r.drive?1.1:.8);c.beginPath();r.pts.forEach((p,i)=>i?c.lineTo(p.x,p.z):c.moveTo(p.x,p.z));c.stroke()}
+ if(nav){c.strokeStyle='#1a73e8';c.lineWidth=9;c.beginPath();nav.forEach((p,i)=>i?c.lineTo(p.x,p.z):c.moveTo(p.x,p.z));c.stroke()}
+ if(map.dest){c.fillStyle='#e8352a';c.strokeStyle='#fff';c.lineWidth=5;c.beginPath();c.arc(map.dest.x,map.dest.z,14,0,7);c.fill();c.stroke()}
  c.restore()
  c.fillStyle='#ff5a1f';c.beginPath();c.moveTo(S/2,S*.62-10);c.lineTo(S/2+7,S*.62+8);c.lineTo(S/2-7,S*.62+8);c.fill()
  c.strokeStyle='#fff';c.lineWidth=3;c.beginPath();c.arc(S/2,S/2,S/2-2,0,7);c.stroke()
@@ -71,6 +100,7 @@ function World({hud}:{hud:React.RefObject<HTMLDivElement|null>}){
  const car=useMemo(()=>carMesh(paint[color]),[color])
  const clock=useMemo(()=>new Clock(),[])
  const {camera}=useThree()
+ const navAt=useRef(-9)
  const t=useRef(0),look=useRef(new T.Vector3()),last=useRef(0)
  useEffect(()=>{set({ready:true,elapsed:0,points:0})},[])
  useFrame((_,delta)=>{
@@ -110,7 +140,11 @@ function World({hud}:{hud:React.RefObject<HTMLDivElement|null>}){
  if(Math.abs(cp.fov-fov)>.05){cp.fov=fov;cp.updateProjectionMatrix()}
  if(hud.current&&t.current-last.current>.05){
  last.current=t.current
- if(real)drawMini(real,sim.x,sim.z,sim.yaw)
+ if(real){
+ if(real.dest&&t.current-navAt.current>1){navAt.current=t.current;nav=plan({x:sim.x,z:sim.z},real.dest);(world as ReturnType<typeof realCity>).setRoute(nav)}
+ drawMini(real,sim.x,sim.z,sim.yaw)
+ if(navEl)navEl.innerHTML=guide(real,sim.x,sim.z,sim.yaw)
+ }
  const tr=sim.trial,gates=tr.arches.length
  if(real){
  const {lat,lng}=toLatLng(sim.x,sim.z)
@@ -134,12 +168,14 @@ function World({hud}:{hud:React.RefObject<HTMLDivElement|null>}){
 export default function Scene(){
  const hud=useRef<HTMLDivElement>(null)
  const mini=useRef<HTMLCanvasElement>(null)
- useEffect(()=>{miniCanvas=mini.current;return()=>{miniCanvas=null}},[])
+ const navBox=useRef<HTMLDivElement>(null)
+ useEffect(()=>{miniCanvas=mini.current;navEl=navBox.current;nav=null;return()=>{miniCanvas=null;navEl=null;nav=null}},[])
  return <>
  <Canvas style={{position:'fixed',inset:0}} camera={{fov:62,near:.1,far:900,position:[0,4,10]}} dpr={[1,2]}>
  <World hud={hud}/>
  </Canvas>
  <canvas ref={mini} width={200} height={200} style={{position:'fixed',right:24,bottom:24,width:200,height:200,borderRadius:'50%',boxShadow:'0 0 18px #000a',pointerEvents:'none',display:getMap()&&usePrefs.getState().route===REAL?'block':'none'}}/>
+ <div ref={navBox} style={{position:'fixed',top:20,left:'50%',transform:'translateX(-50%)',pointerEvents:'none'}}/>
  <div ref={hud} style={{position:'fixed',left:24,bottom:24,color:'#fff',font:'600 18px Arial',textShadow:'0 0 8px #000',pointerEvents:'none'}}/>
  </>
 }

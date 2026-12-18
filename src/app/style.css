@@ -47,3 +47,8 @@ p{margin:16px 0;color:#d5d5ee;font-size:16px}
 .search input{flex:1;min-width:0;height:50px;padding:0 14px;border-radius:6px;border:1px solid #7667a1;background:#07081c;color:#fff;font-size:15px}
 .search .primary{min-width:0;padding:0 18px;height:50px;font-size:15px;gap:0}
 .status{font-size:14px;color:#ffc27a;margin:8px 0}
+
+.search{flex-wrap:wrap}.search input{flex:1 1 100%}.search .primary{flex:1 1 100%}
+.nav{display:flex;gap:14px;align-items:center;background:#0b1d33e6;border:1px solid #1a73e8;border-radius:12px;padding:10px 18px;color:#fff;text-shadow:none;min-width:260px}
+.nav i{font-style:normal;font-size:38px;color:#19c8ff;display:block;line-height:1}
+.nav b{display:block;font:700 20px Arial}.nav span{font:14px Arial;color:#bcd}

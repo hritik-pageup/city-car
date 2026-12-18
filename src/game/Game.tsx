@@ -32,13 +32,14 @@ export default function Game(){
  const prefs=usePrefs(),{model,color,route,records,weather,quality}=prefs
  const canvas=useRef<HTMLCanvasElement>(null)
  const best=records[route+'-'+model]
- const [query,setQuery]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false)
+ const [query,setQuery]=useState(''),[dest,setDest]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false)
  const place=route===REAL?(getMap()?.name||'Real map'):districts[route]
- async function go(text:string){
+ async function go(text:string,to=''){
  setBusy(true);setStatus('Finding location…')
  try{
- const p=await resolve(text);setStatus('Loading roads & buildings around '+p.name+'…')
- await load(p);save({route:REAL});setBusy(false);setStatus('');start()
+ const p=await resolve(text),d=to.trim()?await resolve(to):undefined
+ setStatus('Loading roads & buildings around '+p.name+'…')
+ await load(p,d);save({route:REAL});setBusy(false);setStatus('');start()
  }catch(e){setBusy(false);setStatus(e instanceof Error?e.message:'Something went wrong.')}
  }
  useEffect(()=>{
@@ -90,12 +91,13 @@ export default function Game(){
  <div className="flex gap-4 my-6">{paint.map((p,i)=><button key={i} aria-label={['Violet','Cyan','Crimson','Orange','Silver'][i]} className={'swatch '+(color===i?'chosen':'')} style={{background:p}} onClick={()=>save({color:i})}/>)}</div>
  <button className="primary" onClick={close}>Done</button></>:overlay==='Real Map'?<>
  <p>Drive anywhere in the real world. Search a place, paste a Google Maps link, or enter coordinates. Roads and buildings come from OpenStreetMap.</p>
- <form className="search" onSubmit={e=>{e.preventDefault();if(!busy)go(query)}}>
- <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Connaught Place Delhi · 23.18, 79.95 · maps link" autoFocus disabled={busy}/>
- <button className="primary" disabled={busy}>{busy?'Loading…':'Drive here'}</button>
+ <form className="search" onSubmit={e=>{e.preventDefault();if(!busy)go(query,dest)}}>
+ <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Start: place · 23.18, 79.95 · maps link" autoFocus disabled={busy}/>
+ <input value={dest} onChange={e=>setDest(e.target.value)} placeholder="Destination (optional, up to ~2.8 km away)" disabled={busy}/>
+ <button className="primary" disabled={busy}>{busy?'Loading…':dest.trim()?'Navigate':'Drive here'}</button>
  </form>
  {status&&<p className="status">{status}</p>}
- {[['Jabalpur Railway Station','Jabalpur'],['India Gate, Delhi','India Gate'],['Times Square, New York','Times Square'],['Shibuya Crossing, Tokyo','Shibuya'],['Piccadilly Circus, London','Piccadilly']].map(([q,n])=><button key={q} disabled={busy} className="row" onClick={()=>{setQuery(q);go(q)}}>{n}<small>{q.split(', ').pop()}</small></button>)}
+ {[['Jabalpur Railway Station','Jabalpur'],['India Gate, Delhi','India Gate'],['Times Square, New York','Times Square'],['Shibuya Crossing, Tokyo','Shibuya'],['Piccadilly Circus, London','Piccadilly']].map(([q,n])=><button key={q} disabled={busy} className="row" onClick={()=>{setQuery(q);go(q,dest)}}>{n}<small>{q.split(', ').pop()}</small></button>)}
  </>:overlay==='District'?<>{districts.map((d,i)=><button key={i} className={'row '+(route===i?'selected':'')} onClick={()=>{save({route:i});close()}}>{d}<small>{((loops[i].length-1)/200).toFixed(2)} km</small></button>)}<button className="row" onClick={()=>set({overlay:'Real Map'})}>Real world map<small>Any location</small></button></>:overlay==='Settings'?<>
  <button className="row" onClick={()=>save({weather:(weather+1)%3})}>Weather <b>{['Clear','Rain','Storm'][weather]}</b></button>
  <button className="row" onClick={()=>save({quality:(quality+1)%3})}>Graphics <b>{['Low','Medium','High'][quality]}</b></button>

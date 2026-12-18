@@ -4,11 +4,12 @@ import {PbfReader} from 'pbf'
 // Real-world map data from OpenStreetMap (the same road/building data Google Maps users see on the ground).
 // Local frame: metres, origin at the chosen location, +x east, -z north (matches the game's yaw convention).
 export const REAL=3
-export const RADIUS=500
+export const RADIUS=500 // default area; grows to cover a destination
+export const MAX_RADIUS=1700
 export type Road={pts:Point[],width:number,rank:number,drive:boolean}
 export type Building={pts:Point[],h:number}
 export type Area={pts:Point[],kind:'park'|'water'}
-export type RealMap={name:string,lat:number,lng:number,roads:Road[],buildings:Building[],areas:Area[]}
+export type RealMap={name:string,lat:number,lng:number,radius:number,start:Point,dest:Point|null,destName:string,roads:Road[],buildings:Building[],areas:Area[]}
 let current:RealMap|null=null
 export const getMap=()=>current
 const widths:Record<string,[number,number]>={motorway:[16,5],trunk:[15,5],primary:[13,4],secondary:[11,3],tertiary:[9,2],unclassified:[8,1],residential:[8,1],living_street:[6,1],service:[5,0],track:[4,0],pedestrian:[5,0],footway:[2.5,0],path:[2,0],cycleway:[2.5,0],steps:[2,0]}
@@ -42,8 +43,8 @@ export async function resolve(input:string):Promise<Place>{
 }
 const servers=['https://overpass-api.de/api/interpreter','https://lz4.overpass-api.de/api/interpreter','https://z.overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.openstreetmap.ru/api/interpreter','https://overpass.nchc.org.tw/api/interpreter','https://overpass.osm.jp/api/interpreter']
 type Way={type:string,tags?:Record<string,string>,geometry?:{lat:number,lon:number}[]}
-async function fromOverpass(place:Place):Promise<RealMap>{
- const {lat,lng}=place,a=`(around:${RADIUS},${lat},${lng})`
+async function fromOverpass(place:Place,radius:number):Promise<RealMap>{
+ const {lat,lng}=place,a=`(around:${Math.round(radius)},${lat},${lng})`
  const q=`[out:json][timeout:30];(way["highway"]${a};way["building"]${a};way["leisure"~"^(park|garden|pitch)$"]${a};way["natural"="water"]${a};way["waterway"="riverbank"]${a};);out tags geom;`
  // Public Overpass mirrors are flaky, so ask them all at once and take the first valid answer.
  const stop=new AbortController(),why:string[]=[]
@@ -60,7 +61,7 @@ async function fromOverpass(place:Place):Promise<RealMap>{
  stop.abort()
  const kx=mLng(lat)
  const conv=(g:{lat:number,lon:number}[]):Point[]=>g.map(p=>({x:(p.lon-lng)*kx,z:-(p.lat-lat)*M_LAT}))
- const map:RealMap={name:place.name,lat,lng,roads:[],buildings:[],areas:[]}
+ const map:RealMap={name:place.name,lat,lng,radius,start:{x:0,z:0},dest:null,destName:'',roads:[],buildings:[],areas:[]}
  let seed=7;const rand=()=>(seed=seed*16807%2147483647)/2147483647
  for(const w of ways){
  if(w.type!=='way'||!w.geometry||w.geometry.length<2||!w.tags)continue
@@ -80,18 +81,18 @@ async function fromOverpass(place:Place):Promise<RealMap>{
 
 // Primary source: OpenFreeMap vector tiles (OpenStreetMap data, no key, CORS enabled, one CDN so it works where Overpass does not).
 const Z=14
-async function fromTiles(place:Place):Promise<RealMap>{
+async function fromTiles(place:Place,radius:number):Promise<RealMap>{
  const {lat,lng}=place,kx=mLng(lat),n=2**Z
  const tx=(lo:number)=>Math.floor((lo+180)/360*n)
  const ty=(la:number)=>{const r=la*Math.PI/180;return Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n)}
- const dLat=RADIUS/M_LAT,dLng=RADIUS/kx
+ const dLat=radius/M_LAT,dLng=radius/kx
  const xs:number[]=[],ys:number[]=[]
  for(let x=tx(lng-dLng);x<=tx(lng+dLng);x++)xs.push(x)
  for(let y=ty(lat+dLat);y<=ty(lat-dLat);y++)ys.push(y)
  const meta=await (await fetch('https://tiles.openfreemap.org/planet')).json() as {tiles:string[]}
- const map:RealMap={name:place.name,lat,lng,roads:[],buildings:[],areas:[]}
+ const map:RealMap={name:place.name,lat,lng,radius,start:{x:0,z:0},dest:null,destName:'',roads:[],buildings:[],areas:[]}
  const conv=(c:number[][]):Point[]=>c.map(([lo,la])=>({x:(lo-lng)*kx,z:-(la-lat)*M_LAT}))
- const near=(pts:Point[])=>pts.some(p=>Math.hypot(p.x,p.z)<RADIUS+60)
+ const near=(pts:Point[])=>pts.some(p=>Math.hypot(p.x,p.z)<radius+60)
  const cls:Record<string,string>={motorway:'motorway',trunk:'trunk',primary:'primary',secondary:'secondary',tertiary:'tertiary',minor:'residential',service:'service',track:'track',path:'footway'}
  for(const x of xs)for(const y of ys){
  const r=await fetch(meta.tiles[0].replace('{z}',String(Z)).replace('{x}',String(x)).replace('{y}',String(y)))
@@ -121,11 +122,18 @@ async function fromTiles(place:Place):Promise<RealMap>{
  }
  return map
 }
-export async function load(place:Place):Promise<RealMap>{
+export async function load(start:Place,dest?:Place):Promise<RealMap>{
+ // Local origin = start, or the midpoint when navigating, with an area big enough to hold both ends.
+ const o=dest?{lat:(start.lat+dest.lat)/2,lng:(start.lng+dest.lng)/2,name:start.name}:start
+ const to=(p:Place):Point=>({x:(p.lng-o.lng)*mLng(o.lat),z:-(p.lat-o.lat)*M_LAT})
+ const s0=to(start),d0=dest?to(dest):null
+ const radius=d0?Math.max(RADIUS,Math.hypot(s0.x-d0.x,s0.z-d0.z)/2+300):RADIUS
+ if(radius>MAX_RADIUS)throw new Error('That destination is too far. Pick one within about '+((MAX_RADIUS-300)*2/1000).toFixed(1)+' km of the start.')
  let map:RealMap|null=null,why=''
- try{map=await fromTiles(place);if(!map.roads.some(r=>r.drive))map=null}catch(e){why=e instanceof Error?e.message:String(e)}
- if(!map)try{map=await fromOverpass(place)}catch(e){if(!why)throw e;throw new Error('Map data unavailable ('+why+'; '+(e instanceof Error?e.message:String(e))+')')}
+ try{map=await fromTiles(o,radius);if(!map.roads.some(r=>r.drive))map=null}catch(e){why=e instanceof Error?e.message:String(e)}
+ if(!map)try{map=await fromOverpass(o,radius)}catch(e){if(!why)throw e;throw new Error('Map data unavailable ('+why+'; '+(e instanceof Error?e.message:String(e))+')')}
  if(!map.roads.some(r=>r.drive))throw new Error('No drivable roads found there. Try a spot inside a town or city.')
+ map.start=s0;map.dest=d0;map.destName=dest?.name||''
  index(map)
  current=map
  return map
@@ -136,6 +144,7 @@ const cell=32
 let grid=new Map<number,Building[]>()
 const ck=(cx:number,cz:number)=>cx*100003+cz
 function index(map:RealMap){
+ graph(map)
  grid=new Map()
  for(const b of map.buildings){
  let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity
@@ -199,4 +208,57 @@ export function nearestRoad(p:Point){
 export function toLatLng(x:number,z:number){
  if(!current)return {lat:0,lng:0}
  return {lat:current.lat-z/M_LAT,lng:current.lng+x/mLng(current.lat)}
+}
+
+// Road graph for routing. Roads are densified to ~12 m so a start or end point always sits on a node.
+type Node={x:number,z:number,edges:{to:number,d:number}[]}
+let nodes:Node[]=[]
+function graph(map:RealMap){
+ nodes=[];const ids=new Map<string,number>()
+ const node=(p:Point)=>{
+ const k=Math.round(p.x*2)+','+Math.round(p.z*2)
+ let i=ids.get(k);if(i===undefined){i=nodes.length;ids.set(k,i);nodes.push({x:p.x,z:p.z,edges:[]})}
+ return i
+ }
+ for(const r of map.roads){
+ if(!r.drive)continue
+ let prev=-1
+ const dense:Point[]=[]
+ for(let i=0;i<r.pts.length;i++){
+ dense.push(r.pts[i])
+ if(i<r.pts.length-1){const a=r.pts[i],b=r.pts[i+1],k=Math.floor(Math.hypot(b.x-a.x,b.z-a.z)/12);for(let j=1;j<=k;j++)dense.push({x:a.x+(b.x-a.x)*j/(k+1),z:a.z+(b.z-a.z)*j/(k+1)})}
+ }
+ for(const p of dense){
+ const n=node(p)
+ if(prev>=0&&prev!==n){const d=Math.hypot(nodes[n].x-nodes[prev].x,nodes[n].z-nodes[prev].z);nodes[prev].edges.push({to:n,d});nodes[n].edges.push({to:prev,d})}
+ prev=n
+ }
+ }
+}
+function snap(p:Point){
+ let best=-1,bd=Infinity
+ for(let i=0;i<nodes.length;i++){const d=(nodes[i].x-p.x)**2+(nodes[i].z-p.z)**2;if(d<bd){bd=d;best=i}}
+ return best
+}
+/** Shortest drivable route between two points as a polyline, or null if they are not connected. */
+export function route(from:Point,to:Point):Point[]|null{
+ const a=snap(from),b=snap(to)
+ if(a<0||b<0)return null
+ const dist=new Float64Array(nodes.length).fill(Infinity),prev=new Int32Array(nodes.length).fill(-1),done=new Uint8Array(nodes.length)
+ dist[a]=0
+ const heap:[number,number][]=[[0,a]]
+ const push=(it:[number,number])=>{heap.push(it);let i=heap.length-1;while(i>0){const p=(i-1)>>1;if(heap[p][0]<=heap[i][0])break;[heap[p],heap[i]]=[heap[i],heap[p]];i=p}}
+ const pop=()=>{const top=heap[0],last=heap.pop()!;if(heap.length){heap[0]=last;let i=0;for(;;){const l=2*i+1,r=l+1;let m=i;if(l<heap.length&&heap[l][0]<heap[m][0])m=l;if(r<heap.length&&heap[r][0]<heap[m][0])m=r;if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}return top}
+ while(heap.length){
+ const [d,u]=pop()
+ if(done[u])continue
+ done[u]=1
+ if(u===b)break
+ for(const e of nodes[u].edges){const nd=d+e.d;if(nd<dist[e.to]){dist[e.to]=nd;prev[e.to]=u;push([nd,e.to])}}
+ }
+ if(!isFinite(dist[b]))return null
+ const out:Point[]=[]
+ for(let i=b;i>=0;i=prev[i])out.push({x:nodes[i].x,z:nodes[i].z})
+ out.reverse()
+ return [from,...out,to]
 }

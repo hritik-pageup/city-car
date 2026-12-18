@@ -1,11 +1,11 @@
 import {cars,loops,nearest,pose,width} from '../world/roads'
 import {Trial} from '../events/trial'
-import {REAL,RADIUS,collide,nearestRoad} from '../world/realmap'
+import {REAL,getMap,collide,nearestRoad} from '../world/realmap'
 export const dt=1/60
 export class Drive{
  x=0;z=0;yaw=0;v=0;vx=0;vz=0;steer=0;slide=0;slip=0;impact=0;pitch=0;trial:Trial
  constructor(public route:number,public model:number,public wet:boolean){
- if(route===REAL){const r=nearestRoad({x:0,z:0});Object.assign(this,{x:r.x,z:r.z,yaw:r.yaw})}
+ if(route===REAL){const r=nearestRoad(getMap()!.start);Object.assign(this,{x:r.x,z:r.z,yaw:r.yaw})}
  else Object.assign(this,pose(loops[route],0))
  this.trial=new Trial(route)
  }
@@ -44,8 +44,8 @@ export class Drive{
  const dot=this.vx*hit.nx+this.vz*hit.nz
  if(dot<0){this.vx-=1.5*dot*hit.nx;this.vz-=1.5*dot*hit.nz;this.v*=.8;this.impact=.65}
  }
- const r=Math.hypot(this.x,this.z)
- if(r>RADIUS-25){this.x*=(RADIUS-25)/r;this.z*=(RADIUS-25)/r;this.vx*=.5;this.vz*=.5;this.impact=.65}
+ const R=getMap()!.radius-25,r=Math.hypot(this.x,this.z)
+ if(r>R){this.x*=R/r;this.z*=R/r;this.vx*=.5;this.vz*=.5;this.impact=.65}
  this.trial.drift(this.v*3.6,this.slip,this.impact>0,dt)
  return
  }
