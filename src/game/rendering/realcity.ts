@@ -38,7 +38,25 @@ export function realCity(map:RealMap){
 
  // Roads, lowest class first so bigger roads draw over junctions.
  const asphalt=new T.Color('#4b4b50'),paint=new T.Color('#e9e6d8'),walk=new T.Color('#a8a396')
- const flats:T.BufferGeometry[]=[]
+ // Spatial batches allow distant geometry to be culled by the camera.
+ const chunks:T.Mesh[]=[]
+ const cells=new Map<string,T.BufferGeometry[]>()
+ function add(geometry:T.BufferGeometry){
+  geometry.computeBoundingBox()
+  const box=geometry.boundingBox!
+  const key=Math.floor((box.min.x+box.max.x)/400)+','+Math.floor((box.min.z+box.max.z)/400)
+  if(!cells.has(key))cells.set(key,[])
+  cells.get(key)!.push(geometry)
+ }
+ function flush(material:T.Material,shadow=false){
+  for(const batch of cells.values()){
+   const mesh=new T.Mesh(mergeGeometries(batch,false)!,material)
+   mesh.castShadow=shadow;mesh.matrixAutoUpdate=false
+   mesh.geometry.computeBoundingSphere()
+   chunks.push(mesh);scene.add(mesh)
+  }
+  cells.clear()
+ }
  const solid=(g:T.BufferGeometry,c:T.Color)=>{
  const n=g.getAttribute('position').count,col=new Float32Array(n*3)
  for(let i=0;i<n;i++){col[i*3]=c.r;col[i*3+1]=c.g;col[i*3+2]=c.b}
@@ -48,29 +66,29 @@ export function realCity(map:RealMap){
  try{
  const sh=new T.Shape(a.pts.map(p=>new T.Vector2(p.x,-p.z)))
  const g=new T.ShapeGeometry(sh);g.rotateX(-Math.PI/2);g.translate(0,a.kind==='water'?.03:.02,0)
- flats.push(solid(g,new T.Color(a.kind==='water'?'#5b93b8':'#7ea563')))
+ add(solid(g,new T.Color(a.kind==='water'?'#5b93b8':'#7ea563')))
  }catch{}
  }
  const roads=[...map.roads].sort((a,b)=>a.rank-b.rank)
  roads.forEach((r,i)=>{
  const y=.05+r.rank*.012+(i%7)*.001
- flats.push(solid(ribbon(r.pts,r.width,y),r.drive?asphalt:walk))
- if(r.drive&&r.width>=8)for(const seg of dashes(r.pts,5))flats.push(solid(ribbon(seg,.22,y+.06),paint))
+ add(solid(ribbon(r.pts,r.width,y),r.drive?asphalt:walk))
+ if(r.drive&&r.width>=8)for(const seg of dashes(r.pts,5))add(solid(ribbon(seg,.22,y+.06),paint))
  })
- scene.add(new T.Mesh(mergeGeometries(flats,false)!,flat))
+ flush(flat)
 
  // Buildings extruded from real footprints.
  let seed=5;const rand=()=>(seed=seed*16807%2147483647)/2147483647
- const geos:T.BufferGeometry[]=[]
+
  for(const b of map.buildings){
  try{
  const sh=new T.Shape(b.pts.map(p=>new T.Vector2(p.x,-p.z)))
  const g=new T.ExtrudeGeometry(sh,{depth:b.h,bevelEnabled:false});g.rotateX(-Math.PI/2)
  const wall=new T.Color(walls[Math.floor(rand()*walls.length)]),roof=wall.clone().multiplyScalar(.62)
- geos.push(colored(g,ny=>ny>.5?roof:wall))
+ add(colored(g,ny=>ny>.5?roof:wall))
  }catch{}
  }
- if(geos.length)scene.add(new T.Mesh(mergeGeometries(geos,false)!,new T.MeshLambertMaterial({vertexColors:true})))
+ flush(new T.MeshLambertMaterial({vertexColors:true}),true)
 
  const el=document.createElement('canvas');el.width=el.height=128
  const c=el.getContext('2d')!,gr=c.createRadialGradient(64,64,0,64,64,64)
@@ -78,13 +96,14 @@ export function realCity(map:RealMap){
  const shadow=new T.Mesh(new T.PlaneGeometry(),new T.MeshBasicMaterial({color:0,map:new T.CanvasTexture(el),transparent:true,opacity:.9,depthWrite:false}))
  shadow.rotation.x=-Math.PI/2;shadow.scale.set(5,8,1);scene.add(shadow)
  const sky=new T.Mesh(new T.SphereGeometry(380,32,32),new T.ShaderMaterial({
- side:T.BackSide,depthWrite:false,fog:false,
+ side:T.BackSide,depthWrite:false,fog:false,uniforms:{storm:{value:0},flash:{value:0}},
  vertexShader:'varying vec3 p; void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
- fragmentShader:`varying vec3 p;void main(){
+ fragmentShader:`varying vec3 p;uniform float storm,flash;void main(){
  vec3 d=normalize(p);float h=max(0.,d.y);
  vec3 col=mix(vec3(.86,.9,.95),vec3(.3,.58,.92),smoothstep(0.,.55,h));
  float r=length(d-normalize(vec3(.3,.5,-1.)));
  col+=vec3(.4,.3,.1)*smoothstep(.4,0.,r);if(r<.04)col=vec3(1.,.98,.85);
+ col=mix(col,mix(vec3(.52,.55,.6),vec3(.2,.23,.29),smoothstep(0.,.5,h))*(storm>1.5?.7:1.),min(storm,1.))+flash*.6;
  gl_FragColor=vec4(col,1.);}`
  }));scene.add(sky)
  // Navigation: glowing route line and a destination beacon.
@@ -97,6 +116,14 @@ export function realCity(map:RealMap){
  const ring=new T.Mesh(new T.RingGeometry(7,9,40),new T.MeshBasicMaterial({color:'#ff4d2e',side:T.DoubleSide}))
  ring.rotation.x=-Math.PI/2;ring.position.set(map.dest.x,.4,map.dest.z);scene.add(ring)
  }
- function update(x:number,z:number){shadow.position.set(x,.2,z);sky.position.set(x,0,z)}
+ function update(x:number,z:number,weather=0,flash=0,quality=1){
+ for(const mesh of chunks){
+  const {center,radius}=mesh.geometry.boundingSphere!
+  const reach=radius+[155,235,520][quality]
+  mesh.visible=(center.x-x)**2+(center.z-z)**2<=reach*reach
+ }
+ shadow.position.set(x,.2,z);sky.position.set(x,0,z)
+ sky.material.uniforms.storm.value=weather;sky.material.uniforms.flash.value=flash
+ }
  return {scene,update,shadow,setRoute}
 }

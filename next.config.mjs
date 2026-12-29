@@ -1,1 +1,1 @@
-export default {devIndicators:false,experimental:{cpus:2}}
+export default {allowedDevOrigins:['192.168.1.249'],devIndicators:false,experimental:{cpus:2}}

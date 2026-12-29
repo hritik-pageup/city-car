@@ -1,4 +1,5 @@
 import type {Point} from './roads'
+import {length} from '../events/race'
 import {VectorTile} from '@mapbox/vector-tile'
 import {PbfReader} from 'pbf'
 // Real-world map data from OpenStreetMap (the same road/building data Google Maps users see on the ground).
@@ -9,12 +10,17 @@ export const MAX_RADIUS=1700
 export type Road={pts:Point[],width:number,rank:number,drive:boolean}
 export type Building={pts:Point[],h:number}
 export type Area={pts:Point[],kind:'park'|'water'}
-export type RealMap={name:string,lat:number,lng:number,radius:number,start:Point,dest:Point|null,destName:string,roads:Road[],buildings:Building[],areas:Area[]}
+export type RealMap={name:string,lat:number,lng:number,radius:number,start:Point,dest:Point|null,destName:string,roads:Road[],buildings:Building[],areas:Area[],path?:Point[]}
 let current:RealMap|null=null
 export const getMap=()=>current
 export const car={x:0,z:0} // live car position, so the UI can start a route from here
 const widths:Record<string,[number,number]>={motorway:[16,5],trunk:[15,5],primary:[13,4],secondary:[11,3],tertiary:[9,2],unclassified:[8,1],residential:[8,1],living_street:[6,1],service:[5,0],track:[4,0],pedestrian:[5,0],footway:[2.5,0],path:[2,0],cycleway:[2.5,0],steps:[2,0]}
 const noDrive=new Set(['footway','path','cycleway','steps','pedestrian','track'])
+function drivable(kind:string,tags:Record<string,unknown>){
+ const access=tags.motorcar??tags.motor_vehicle??tags.vehicle??tags.access
+ return !noDrive.has(kind)&&access!=='no'&&access!=='private'&&
+  (Object.hasOwn(widths,kind)||/^(motorway|trunk|primary|secondary|tertiary)_link$/.test(kind)||kind==='road')
+}
 const M_LAT=110540
 const mLng=(lat:number)=>111320*Math.cos(lat*Math.PI/180)
 
@@ -69,7 +75,7 @@ async function fromOverpass(place:Place,radius:number):Promise<RealMap>{
  const t=w.tags,pts=conv(w.geometry)
  if(t.highway){
  const [width,rank]=widths[t.highway]||[6,0]
- map.roads.push({pts,width:t.lanes?Math.max(width,+t.lanes*3.2):width,rank,drive:!noDrive.has(t.highway)&&t.access!=='private'})
+ map.roads.push({pts,width:Math.max(width,(parseInt(t.lanes,10)||0)*3.2),rank,drive:drivable(t.highway,t)})
  }else if(t.building&&pts.length>=4){
  const h=parseFloat(t.height)||(+t['building:levels']||0)*3.3||(t.building==='house'||t.building==='residential'?6:7+rand()*rand()*30)
  map.buildings.push({pts:pts.slice(0,-1),h})
@@ -106,7 +112,7 @@ async function fromTiles(place:Place,radius:number):Promise<RealMap>{
  each('transportation',(p,g)=>{
  const k=cls[p.class];if(!k)return
  const [width,rank]=widths[k]
- for(const l of lines(g)){const pts=conv(l);if(near(pts))map.roads.push({pts,width:p.class==='minor'&&p.service?5:width,rank,drive:!noDrive.has(k)})}
+ for(const l of lines(g)){const pts=conv(l);if(near(pts))map.roads.push({pts,width:p.class==='minor'&&p.service?5:width,rank,drive:drivable(k,p)})}
  })
  each('building',(p,g)=>{
  for(const rg of rings(g)){
@@ -135,17 +141,60 @@ export async function load(start:Place,dest?:Place):Promise<RealMap>{
  if(!map)try{map=await fromOverpass(o,radius)}catch(e){if(!why)throw e;throw new Error('Map data unavailable ('+why+'; '+(e instanceof Error?e.message:String(e))+')')}
  if(!map.roads.some(r=>r.drive))throw new Error('No drivable roads found there. Try a spot inside a town or city.')
  map.start=s0;map.dest=d0;map.destName=dest?.name||''
+ installMap(map)
+ return map
+}
+
+/** Validate a destination before leaving the menu or replacing a paused race. */
+export function installMap(map:RealMap){
+ const previous=current
  index(map)
  current=map
- return map
+ if(!map.dest)return
+ const path=route(nearestRoad(map.start),nearestRoad(map.dest))
+ if(path&&length(path)>=80){map.path=path;return}
+ current=previous
+ if(previous)index(previous)
+ throw new Error(path?'Choose a destination at least 80 m away by road.':'No clear road connects these locations inside the playable area.')
 }
 
 // Spatial lookup (32 m cells) for building collision.
 const cell=32
 let grid=new Map<number,Building[]>()
 const ck=(cx:number,cz:number)=>cx*100003+cz
+type Stretch={a:Point,b:Point,half:number}
+let lanes=new Map<number,Stretch[]>()
+function indexRoads(map:RealMap){
+ lanes=new Map()
+ for(const r of map.roads){
+  if(!r.drive)continue
+  for(let i=1;i<r.pts.length;i++){
+   const s={a:r.pts[i-1],b:r.pts[i],half:r.width/2},pad=s.half+8
+   for(let cx=Math.floor((Math.min(s.a.x,s.b.x)-pad)/cell);cx<=Math.floor((Math.max(s.a.x,s.b.x)+pad)/cell);cx++)
+    for(let cz=Math.floor((Math.min(s.a.z,s.b.z)-pad)/cell);cz<=Math.floor((Math.max(s.a.z,s.b.z)+pad)/cell);cz++){
+     const k=ck(cx,cz);if(!lanes.has(k))lanes.set(k,[]);lanes.get(k)!.push(s)
+    }
+  }
+ }
+}
+/** If p has left every drivable road, the nearest point back on one, with the direction pointing inwards. */
+export function confine(p:Point){
+ let best={over:Infinity,x:0,z:0,nx:0,nz:0}
+ for(const {a,b,half} of lanes.get(ck(Math.floor(p.x/cell),Math.floor(p.z/cell)))||[]){
+  const dx=b.x-a.x,dz=b.z-a.z
+  const t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz||1)))
+  const x=a.x+t*dx,z=a.z+t*dz,d=Math.hypot(p.x-x,p.z-z),over=d-half
+  if(over<=0)return null
+  if(over<best.over){const nx=(x-p.x)/d,nz=(z-p.z)/d;best={over,x:p.x+nx*over,z:p.z+nz*over,nx,nz}}
+ }
+ if(best.over<Infinity)return best
+ // Far from every road (should not happen in play): snap to the closest one.
+ const r=nearestRoad(p),d=Math.hypot(r.x-p.x,r.z-p.z)||1
+ return current?{over:d,x:r.x,z:r.z,nx:(r.x-p.x)/d,nz:(r.z-p.z)/d}:null
+}
 function index(map:RealMap){
  graph(map)
+ indexRoads(map)
  grid=new Map()
  for(const b of map.buildings){
  let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity
@@ -212,9 +261,11 @@ export function toLatLng(x:number,z:number){
 }
 
 // Road graph for routing. Roads are densified to ~8 m so a start or end point always sits on a node.
-type Node={x:number,z:number,edges:{to:number,d:number}[]}
+type Node={x:number,z:number,edges:{to:number,d:number,clear?:boolean}[]}
 let nodes:Node[]=[]
+const localNodes=new Map<number,number[]>()
 function graph(map:RealMap){
+ localNodes.clear()
  nodes=[];const ids=new Map<string,number>()
  const node=(p:Point)=>{
  const k=Math.round(p.x*2)+','+Math.round(p.z*2)
@@ -238,6 +289,9 @@ function graph(map:RealMap){
  // Tile seams and T-junctions rarely share exact vertices, so join nodes of different roads that nearly touch.
  const L=4.5,cells=new Map<string,number[]>()
  nodes.forEach((n,i)=>{
+ const key=ck(Math.floor(n.x/cell),Math.floor(n.z/cell))
+ if(!localNodes.has(key))localNodes.set(key,[])
+ localNodes.get(key)!.push(i)
  const cx=Math.floor(n.x/L),cz=Math.floor(n.z/L)
  for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)for(const j of cells.get((cx+dx)+','+(cz+dz))||[]){
  const d=Math.hypot(n.x-nodes[j].x,n.z-nodes[j].z)
@@ -246,13 +300,70 @@ function graph(map:RealMap){
  const k=cx+','+cz;if(!cells.has(k))cells.set(k,[]);cells.get(k)!.push(i)
  })
 }
+// Check tile seams, junction links and endpoint connectors against the same
+// road and building geometry as Drive. Allow clearance for the car's body.
+function clearSegment(a:Point,b:Point){
+ const steps=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)))
+ for(let i=0;i<=steps;i++){
+  const p={x:a.x+(b.x-a.x)*i/steps,z:a.z+(b.z-a.z)*i/steps}
+  if(Math.hypot(p.x,p.z)>current!.radius-25||confine(p)||collide(p,1.25))return false
+ }
+ return true
+}
+/** In free drive there is no destination. Follow the forward continuation of
+ * the current street, stopping at a junction that requires a turn choice. */
+export function roadAhead(car:Point&{yaw:number},range=110):Point[]{
+ if(!current)return []
+ const cx=Math.floor(car.x/cell),cz=Math.floor(car.z/cell)
+ const sin=Math.sin(car.yaw),cos=Math.cos(car.yaw)
+ let score=Infinity,start:Point|null=null,from=-1,to=-1
+ for(let x=cx-1;x<=cx+1;x++)for(let z=cz-1;z<=cz+1;z++){
+  for(const i of localNodes.get(ck(x,z))??[]){
+   const a=nodes[i]
+   if(Math.abs(a.x-car.x)>19||Math.abs(a.z-car.z)>19)continue
+   for(const e of a.edges){
+    const b=nodes[e.to],dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz)
+    const alignment=(dx*sin-dz*cos)/d
+    if(alignment<.35)continue
+    const t=Math.max(0,Math.min(1,((car.x-a.x)*dx+(car.z-a.z)*dz)/(d*d)))
+    const p={x:a.x+dx*t,z:a.z+dz*t},gap=Math.hypot(car.x-p.x,car.z-p.z)
+    const cost=gap+5*(1-alignment)
+    if(gap>10||cost>=score||!(e.clear??=clearSegment(a,b))||!clearSegment(car,p))continue
+    score=cost;start=p;from=i;to=e.to
+   }
+  }
+ }
+ if(!start)return []
+ const line=[start],seen=new Set([from])
+ let remaining=range
+ while(to>=0&&!seen.has(to)&&remaining>0&&line.length<80){
+  const a=nodes[from],b=nodes[to],p=line[line.length-1]
+  seen.add(to)
+  const d=Math.hypot(b.x-p.x,b.z-p.z)
+  if(d>.01){
+   const k=Math.min(1,remaining/d)
+   line.push({x:p.x+(b.x-p.x)*k,z:p.z+(b.z-p.z)*k})
+   remaining-=d
+  }
+  const heading=Math.atan2(b.x-a.x,a.z-b.z)
+  from=to;to=-1
+  let best=.67
+  for(const e of b.edges){
+   if(seen.has(e.to))continue
+   const v=nodes[e.to],cos=Math.cos(Math.atan2(v.x-b.x,b.z-v.z)-heading)
+   if(cos>best&&(e.clear??=clearSegment(b,v))){best=cos;to=e.to}
+  }
+ }
+ return line
+}
 function snap(p:Point){
- let best=-1,bd=Infinity
- for(let i=0;i<nodes.length;i++){const d=(nodes[i].x-p.x)**2+(nodes[i].z-p.z)**2;if(d<bd){bd=d;best=i}}
+ let best=-1,bd=12**2
+ for(let i=0;i<nodes.length;i++){const d=(nodes[i].x-p.x)**2+(nodes[i].z-p.z)**2;if(d<bd&&clearSegment(p,nodes[i])){bd=d;best=i}}
  return best
 }
 /** Shortest drivable route between two points as a polyline, or null if they are not connected. */
 export function route(from:Point,to:Point):Point[]|null{
+ if(!current)return null
  const a=snap(from),b=snap(to)
  if(a<0||b<0)return null
  const dist=new Float64Array(nodes.length).fill(Infinity),prev=new Int32Array(nodes.length).fill(-1),done=new Uint8Array(nodes.length)
@@ -265,11 +376,19 @@ export function route(from:Point,to:Point):Point[]|null{
  if(done[u])continue
  done[u]=1
  if(u===b)break
- for(const e of nodes[u].edges){const nd=d+e.d;if(nd<dist[e.to]){dist[e.to]=nd;prev[e.to]=u;push([nd,e.to])}}
+ for(const e of nodes[u].edges){
+  const nd=d+e.d
+  if(nd>=dist[e.to])continue
+  e.clear??=clearSegment(nodes[u],nodes[e.to])
+  if(e.clear){dist[e.to]=nd;prev[e.to]=u;push([nd,e.to])}
+ }
  }
  if(!isFinite(dist[b]))return null
  const out:Point[]=[]
  for(let i=b;i>=0;i=prev[i])out.push({x:nodes[i].x,z:nodes[i].z})
  out.reverse()
- return [from,...out,to]
+ // Avoid a short reverse towards the nearest node when already on its outgoing edge.
+ if(out.length>1&&clearSegment(from,out[1]))out.shift()
+ if(out.length>1&&clearSegment(out[out.length-2],to))out.pop()
+ return [{x:from.x,z:from.z},...out,{x:to.x,z:to.z}]
 }

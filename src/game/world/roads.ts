@@ -3,11 +3,11 @@ export const districts=['Sadar Bazaar','Bhedaghat','Madan Mahal']
 export const colors=['#ff7a1a','#2fd37a','#d94a38']
 export const centers=[0,-600,600]
 export const cars=[
- {name:'Vela GT',type:'Balanced coupe',power:10,turn:1,grip:1},
- {name:'Kite RS',type:'Agile hatchback',power:9,turn:1.16,grip:1.05},
- {name:'Orion X',type:'All-wheel drive',power:11,turn:.94,grip:1.3},
- {name:'Rook V8',type:'Torque fastback',power:12,turn:.88,grip:.8},
- {name:'Auto Rickshaw',type:'Three-wheeler · BS6',power:5,turn:1.25,grip:.85}]
+ {name:'Vela GT',type:'Sports coupe',power:10,turn:1,grip:1,mass:1350},
+ {name:'Kite RS',type:'Agile hatchback',power:9,turn:1.16,grip:1.05,mass:1100},
+ {name:'Orion X',type:'All-wheel drive',power:11,turn:.94,grip:1.3,mass:1650},
+ {name:'Rook V8',type:'Torque fastback',power:12,turn:.88,grip:.8,mass:1550},
+ {name:'Auto Rickshaw',type:'Three-wheeler · BS6',power:5,turn:1.25,grip:.85,mass:620}]
 export const AUTO=4
 export const paint=['#853cff','#00bddd','#ff2757','#ff8b21','#d7e7ff','#5a6a30','#f2b705']
 export const paintNames=['Violet','Cyan','Crimson','Orange','Silver','Olive','Yellow']
@@ -31,7 +31,7 @@ export function gates(id:number){
  if(!line)return []
  return [15,.28*line.length,.55*line.length,.79*line.length].map(n=>pose(line,Math.round(n)))
 }
-export const width=13
+export const width=13 // half-width of the drivable road
 const grid=new Map<number,{a:Point,b:Point,line:number,i:number}[]>()
 const key=(x:number,z:number)=>Math.floor(x/32)*1000+Math.floor(z/32)
 roads.forEach((r,line)=>r.slice(1).forEach((b,i)=>{

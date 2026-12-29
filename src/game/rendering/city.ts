@@ -12,12 +12,14 @@ export function city(route:number){
  const rand=()=> (seed=seed*16807%2147483647)/2147483647
  const cube=new T.BoxGeometry(),plane=new T.PlaneGeometry()
  const solid=new T.MeshBasicMaterial()
- const asphalt=texture(256,256,c=>{
- c.fillStyle='#4a4a4f';c.fillRect(0,0,256,256)
- for(let i=0;i<15000;i++){
- c.fillStyle=rand()<.5?'#ffffff16':'#00000030';c.fillRect(rand()*256,rand()*256,rand()*6,1)}
+ const asphalt=texture(512,512,c=>{
+ c.fillStyle='#4a4a4f';c.fillRect(0,0,512,512)
+ for(let i=0;i<26000;i++){
+ const v=40+Math.floor(rand()*75);c.fillStyle='rgb('+v+','+v+','+(v+4)+')';c.fillRect(rand()*512,rand()*512,rand()*2.5+1,rand()*2.5+1)}
+ c.strokeStyle='#00000055';c.lineWidth=1.2
+ for(let i=0;i<14;i++){let x=rand()*512,y=rand()*512;c.beginPath();c.moveTo(x,y);for(let k=0;k<7;k++){x+=rand()*30-15;y+=rand()*22;c.lineTo(x,y)}c.stroke()}
  })
- asphalt.wrapS=asphalt.wrapT=T.RepeatWrapping;asphalt.repeat.set(300,300)
+ asphalt.wrapS=asphalt.wrapT=T.RepeatWrapping;asphalt.repeat.set(300,300);asphalt.anisotropy=2
  const ground=new T.Mesh(plane,new T.MeshBasicMaterial({map:asphalt}))
  ground.rotation.x=-Math.PI/2;ground.scale.setScalar(2500);scene.add(ground)
  const light=texture(128,128,c=>{
@@ -31,20 +33,7 @@ export function city(route:number){
  const walls=['#d9a77a','#ecdcb4','#c96b4c','#e6bd54','#8fb7b0','#dc92a4','#f2ecdf','#b9855e']
  const accent=['#d94a38','#1f6f4a','#ff7a1a','#2457a6']
  const font='"Nirmala UI","Segoe UI",Arial'
- // Textures tile per storey (3.4 m) and per bay (5.5 m); a shader tweak repeats them by instance scale.
- function tiled(m:T.MeshBasicMaterial){
- m.map!.wrapS=m.map!.wrapT=T.RepeatWrapping;m.map!.anisotropy=8
- m.onBeforeCompile=sh=>{
- sh.vertexShader=sh.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
- #ifdef USE_INSTANCING
- vec3 sc=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
- float hs=abs(normal.x)>.5?sc.z:sc.x;
- vMapUv*=abs(normal.y)>.5?vec2(sc.x,sc.z)/5.5:vec2(hs/5.5,sc.y/3.4);
- #endif`)
- }
- return m
- }
- const floors=walls.map((wall,i)=>tiled(new T.MeshBasicMaterial({map:texture(256,256,c=>{
+ const floors=walls.map((wall,i)=>new T.MeshBasicMaterial({map:texture(256,256,c=>{
  c.fillStyle=wall;c.fillRect(0,0,256,256)
  for(let k=0;k<1800;k++){c.fillStyle=rand()<.5?'#ffffff14':'#00000014';c.fillRect(rand()*256,rand()*256,rand()*4+1,rand()*4+1)}
  const g=c.createLinearGradient(0,0,0,256);g.addColorStop(0,'#00000030');g.addColorStop(.25,'#00000000');g.addColorStop(1,'#00000022');c.fillStyle=g;c.fillRect(0,0,256,256)
@@ -62,8 +51,8 @@ export function city(route:number){
  c.fillStyle='#0000001c';c.fillRect(wx+10,wy+wh+14,10,80);c.fillRect(wx+ww-26,wy+wh+14,6,60)
  if(rand()<.5){c.fillStyle='#d8d8d6';c.fillRect(8,150,46,34);c.fillStyle='#8a8a88';c.fillRect(12,156,38,3);c.fillRect(12,164,38,3);c.fillRect(12,172,38,3)}
  if(rand()<.4){c.strokeStyle='#2c2c2c';c.lineWidth=3;c.beginPath();c.moveTo(wx-14,wy+wh+30);c.lineTo(wx+ww+14,wy+wh+30);c.stroke();for(let x=wx-12;x<=wx+ww+12;x+=14){c.beginPath();c.moveTo(x,wy+wh+30);c.lineTo(x,wy+wh+8);c.stroke()}}
- })})))
- const shops=[0,1,2,3,4,5].map(i=>tiled(new T.MeshBasicMaterial({map:texture(256,256,c=>{
+ })}))
+ const shops=[0,1,2,3,4,5].map(i=>new T.MeshBasicMaterial({map:texture(256,256,c=>{
  c.fillStyle=walls[(i*2+1)%walls.length];c.fillRect(0,0,256,256)
  c.fillStyle='#00000030';c.fillRect(0,0,256,10)
  c.fillStyle='#4a4742';c.fillRect(0,236,256,20)
@@ -82,7 +71,7 @@ export function city(route:number){
  if(i%3===1){c.fillStyle='#cfcfcf';c.beginPath();c.arc(128,150,20,0,7);c.fill()}
  }
  c.fillStyle='#f4eee2';c.fillRect(8,44,12,194);c.fillRect(236,44,12,194);c.fillRect(8,40,240,8)
- })})))
+ })}))
  const boards=signs.map((label,i)=>new T.MeshBasicMaterial({map:texture(512,100,c=>{
  const t=accent[i%4]
  c.fillStyle=t;c.fillRect(0,0,512,100);c.fillStyle='#ffffff';c.fillRect(0,0,512,6);c.fillRect(0,94,512,6)
@@ -93,18 +82,51 @@ export function city(route:number){
  c.shadowBlur=0;c.fillStyle='#ffe9a0'
  for(let x=12;x<512;x+=32){c.beginPath();c.arc(x,12,2.6,0,7);c.fill()}
  })}))
- const roofMat=new T.MeshBasicMaterial({color:'#8a8379'})
- // Batch by material and 300 m cell. Only neighboring cells need draw calls.
+ // Pack all wall, storefront and sign artwork into two textures. The
+ // instance colour carries the tile number, keeping each cell to four draws.
+ const tiles=new Map<T.Material,{material:T.Material,tile:number}>()
+ function atlas(entries:T.MeshBasicMaterial[],columns:number,rows:number,repeat:boolean){
+  const {width:w,height:h}=entries[0].map!.image as HTMLCanvasElement
+  const map=texture(columns*w,rows*h,c=>entries.forEach((m,i)=>{
+   c.drawImage(m.map!.image as HTMLCanvasElement,(i%columns)*w,(rows-1-Math.floor(i/columns))*h)
+  }))
+  map.anisotropy=2
+  const material=new T.MeshBasicMaterial({map})
+  material.customProgramCacheKey=()=>repeat?'facades':'signs'
+  material.onBeforeCompile=sh=>{
+   sh.vertexShader='varying vec2 tile;varying float shade;\n'+sh.vertexShader.replace('#include <color_vertex>',`
+    vColor=vec4(1.);
+    tile=vec2(mod(instanceColor.r,${columns}.),floor(instanceColor.r/${columns}.));
+    shade=1.;
+    ${repeat?`vec3 sc=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+    float hs=abs(normal.x)>.5?sc.z:sc.x;
+    vMapUv*=abs(normal.y)>.5?vec2(sc.x,sc.z)/5.5:vec2(hs/5.5,sc.y/3.4);
+    shade=mix(.55,1.,smoothstep(0.,6.,(instanceMatrix*vec4(position,1.)).y));`:''}
+   `)
+   sh.fragmentShader='varying vec2 tile;varying float shade;\n'+sh.fragmentShader.replace('#include <map_fragment>',`
+    vec2 cellSize=1./vec2(${columns}.,${rows}.);
+    vec2 local=clamp(fract(vMapUv),.008,.992);
+    diffuseColor*=textureGrad(map,(tile+local)*cellSize,dFdx(vMapUv)*cellSize,dFdy(vMapUv)*cellSize);
+    diffuseColor.rgb*=shade;
+   `)
+  }
+  entries.forEach((m,i)=>tiles.set(m,{material,tile:i}))
+ }
+ atlas([...floors,...shops],4,4,true)
+ atlas(boards,3,4,false)
+ const span=120
  const cells=new Map<number,T.Group>()
- const batches=new Map<string,{group:T.Group,geo:T.BufferGeometry,mat:T.Material,items:[T.Matrix4,string][]}>()
+ const batches=new Map<string,{group:T.Group,geo:T.BufferGeometry,mat:T.Material,items:[T.Matrix4,string|number][]}>()
  const obj=new T.Object3D()
  function add(x:number,y:number,z:number,w:number,h:number,d:number,color:string,yaw=0,mat:T.Material=solid,flat=false){
- const cx=Math.floor(x/300),cz=Math.floor(z/300),id=cx*100+cz
- if(!cells.has(id)){const g=new T.Group();cells.set(id,g);scene.add(g);g.userData={x:cx*300+150,z:cz*300+150}}
+ const entry=tiles.get(mat)
+ if(entry)mat=entry.material
+ const cx=Math.floor(x/span),cz=Math.floor(z/span),id=cx*100+cz
+ if(!cells.has(id)){const g=new T.Group();cells.set(id,g);scene.add(g);g.userData={x:(cx+.5)*span,z:(cz+.5)*span}}
  const key=id+'-'+mat.id+'-'+flat
  if(!batches.has(key))batches.set(key,{group:cells.get(id)!,geo:flat?plane:cube,mat,items:[]})
  obj.position.set(x,y,z);obj.rotation.set(flat?-Math.PI/2:0,-yaw,0,'YXZ');obj.scale.set(w,flat?d:h,flat?1:d);obj.updateMatrix()
- batches.get(key)!.items.push([obj.matrix.clone(),color])
+ batches.get(key)!.items.push([obj.matrix.clone(),entry?.tile??color])
  }
  for(let x=-888;x<=888;x+=24)for(let z=-888;z<=888;z+=24){
  const dist=nearest({x,z}).d
@@ -172,53 +194,63 @@ export function city(route:number){
  for(let k=-32;k<=32;k+=2)add(x+k,17-.41*Math.abs(k),13*s,.11,33-.82*Math.abs(k),.11,'#ffb02e')
  }
  for(let i=0;i<30;i++)add(-552,13,140+i,.6,26,1,i%2?'#ff9f2e':'#ffd27a')
+ // Barricades close every side road, so the circuit is the only way through.
+ const circuit=roads[route]
+ for(let i=0;i<circuit.length-1;i++){
+  const p=pose(circuit,i+.5)
+  for(const s of [-1,1]){
+   const u=p.x+s*(width-.3)*Math.cos(p.yaw),v=p.z+s*(width-.3)*Math.sin(p.yaw)
+   if(!roads.some((_,k)=>k!==route&&nearest({x:u,z:v},k).d<width+1))continue
+   add(u,.55,v,.45,.8,4.6,i%2?'#d94a38':'#f2eee6',p.yaw)
+   add(u,1.05,v,.14,.2,4.6,'#ffb02e',p.yaw)
+  }
+ }
  for(const {group,geo,mat,items} of batches.values()){
  const mesh=new T.InstancedMesh(geo,mat,items.length)
- items.forEach(([m,col],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,new T.Color(col))})
+ items.forEach(([m,col],i)=>{mesh.setMatrixAt(i,m);mesh.setColorAt(i,typeof col==='number'?new T.Color(col,0,0):new T.Color(col))})
+ mesh.castShadow=geo===cube
+ mesh.computeBoundingSphere()
+ mesh.matrixAutoUpdate=false
  group.add(mesh)
  }
  const arches=gates(route).map(({x,z,yaw},i)=>{
  const g=new T.Group();g.position.set(x,0,z);g.rotation.y=-yaw;scene.add(g)
  const mat=new T.MeshBasicMaterial({color:'#ff7a1a'})
  for(const s of [-1,1]){
- const post=new T.Mesh(cube,mat);post.position.set(s*9,3.5,0);post.scale.set(.42,7,.5);g.add(post)
+ const post=new T.Mesh(cube,mat);post.position.set(s*13,3.5,0);post.scale.set(.42,7,.5);g.add(post)
  }
- const bar=new T.Mesh(cube,mat);bar.position.y=7;bar.scale.set(18.4,1.8,.5);g.add(bar)
+ const bar=new T.Mesh(cube,mat);bar.position.y=7;bar.scale.set(26.4,1.8,.5);g.add(bar)
  const label=new T.Mesh(plane,new T.MeshBasicMaterial({map:texture(1024,128,c=>{
  c.fillStyle='#1a1410';c.fillRect(0,0,1024,128);c.font='italic 1000 80px Arial';c.fillStyle='white';c.textAlign='center'
- c.fillText(['START · HRITIK MARG - 1','RAAJ MARG','ABHINAV MARG','FINISH · HRITIK MARG - 1'][i],512,92,980)
+ c.fillText(['START / FINISH · HRITIK MARG','CHECKPOINT 1 · RAAJ MARG','CHECKPOINT 2 · ABHINAV MARG','CHECKPOINT 3 · HRITIK MARG'][i],512,92,980)
  })}))
  label.position.set(0,7,.27);label.scale.set(18,1.55,1);g.add(label)
  const stripe=new T.Mesh(cube,mat);stripe.position.y=.054;stripe.scale.set(18,.02,.36);g.add(stripe)
  return mat
  })
- const rainGeo=new T.BufferGeometry(),drops=new Float32Array(2000*6)
- for(let i=0;i<drops.length;i+=6){
- drops[i]=rand()*60-30;drops[i+1]=rand()*32;drops[i+2]=rand()*60-30
- drops[i+3]=drops[i]+.04;drops[i+4]=drops[i+1]-.54;drops[i+5]=drops[i+2]+.1
- }
- rainGeo.setAttribute('position',new T.BufferAttribute(drops,3))
- const rain=new T.LineSegments(rainGeo,new T.LineBasicMaterial({color:'#b9d7ff',transparent:true,opacity:.32}));scene.add(rain)
  const sky=new T.Mesh(new T.SphereGeometry(380,32,32),new T.ShaderMaterial({
- side:T.BackSide,depthWrite:false,uniforms:{t:{value:0}},
+ side:T.BackSide,depthWrite:false,uniforms:{t:{value:0},storm:{value:0},flash:{value:0}},
  vertexShader:'varying vec3 p; void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
- fragmentShader:`varying vec3 p;uniform float t;void main(){
+ fragmentShader:`varying vec3 p;uniform float t;uniform float storm,flash;void main(){
  vec3 d=normalize(p);float h=max(0.,d.y);
  float cloud=sin(d.x*6.+t*.05+sin(d.z*11.+h*15.))*sin(h*18.+d.z*9.+t*.04);
  vec3 col=mix(vec3(.98,.84,.62),vec3(.27,.56,.9),smoothstep(-.02,.55,h+.05*cloud));
  float r=length(d-normalize(vec3(.17,.34,-1.)));
  col+=vec3(.5,.35,.1)*smoothstep(.35,0.,r);
  if(r<.05)col=vec3(1.,.97,.8);
+ vec3 grey=mix(vec3(.52,.55,.6),vec3(.2,.23,.29),smoothstep(0.,.5,h))+cloud*.05;
+ col=mix(col,grey*(storm>1.5?.7:1.),min(storm,1.))+flash*.6;
  gl_FragColor=vec4(col,1.);}`
  }));scene.add(sky)
  const shadow=new T.Mesh(plane,new T.MeshBasicMaterial({color:0,map:light,transparent:true,opacity:.96}));shadow.rotation.x=-Math.PI/2;shadow.scale.set(5,8,1);scene.add(shadow)
- function update(x:number,z:number,t:number,next:number,weather:number,quality:number){
- for(const g of cells.values())g.visible=Math.abs(g.userData.x-x)<460&&Math.abs(g.userData.z-z)<460
+ function update(x:number,z:number,t:number,next:number,weather:number,quality:number,flash=0){
+ sky.material.uniforms.storm.value=weather;sky.material.uniforms.flash.value=flash
+ const reach=[155,235,390][quality]+span*.72
+ for(const g of cells.values())g.visible=(g.userData.x-x)**2+(g.userData.z-z)**2<reach*reach
+ wet.visible=quality>0&&weather>0
  arches.forEach((m,i)=>m.color.set(i===next?'#2fd37a':'#ff7a1a'))
  shadow.position.set(x,.07,z);sky.position.set(x,0,z);sky.material.uniforms.t.value=t
  wet.opacity=weather?[.08,.14,.2][quality]:.02
- rain.position.set(x,-8-(t*19)%16,z);rain.visible=!!weather
- rainGeo.setDrawRange(0,(quality+2)*weather*500)
  }
  return {scene,update,shadow}
 }
